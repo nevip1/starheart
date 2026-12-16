@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1470 980" width="882" height="588">
+<rect width="1470" height="980" fill="#121214"/>
+<g transform="translate(12 12)">
+<title>Ocean</title>
+<circle cx="233" cy="233" r="233"/>
+<ellipse cx="134" cy="226" rx="93" ry="107" transform="rotate(-17.189 134 226)" fill="#106c90"/>
+<circle cx="160.97" cy="235.63" r="49" fill="#000000"/>
+<ellipse cx="332" cy="226" rx="93" ry="107" transform="rotate(17.189 332 226)" fill="#106c90"/>
+<circle cx="305.03" cy="235.63" r="49" fill="#000000"/>
+</g>
+<g transform="translate(502 12)">
+<title>Berry</title>
+<circle cx="233" cy="233" r="233"/>
+<ellipse cx="134" cy="226" rx="93" ry="107" transform="rotate(-17.189 134 226)" fill="#bd06bc"/>
+<circle cx="160.97" cy="235.63" r="49" fill="#100b13"/>
+<ellipse cx="332" cy="226" rx="93" ry="107" transform="rotate(17.189 332 226)" fill="#bd06bc"/>
+<circle cx="305.03" cy="235.63" r="49" fill="#100b13"/>
+</g>
+<g transform="translate(992 12)">
+<title>Mint</title>
+<circle cx="233" cy="233" r="233"/>
+<ellipse cx="134" cy="226" rx="93" ry="107" transform="rotate(-17.189 134 226)" fill="#08ba68"/>
+<circle cx="160.97" cy="235.63" r="49" fill="#321584"/>
+<ellipse cx="332" cy="226" rx="93" ry="107" transform="rotate(17.189 332 226)" fill="#08ba68"/>
+<circle cx="305.03" cy="235.63" r="49" fill="#321584"/>
+</g>
+<g transform="translate(12 502)">
+<title>Honey</title>
+<circle cx="233" cy="233" r="233"/>
+<ellipse cx="134" cy="226" rx="93" ry="107" transform="rotate(-17.189 134 226)" fill="#b2c1c7"/>
+<circle cx="160.97" cy="235.63" r="49" fill="#b7760d"/>
+<ellipse cx="332" cy="226" rx="93" ry="107" transform="rotate(17.189 332 226)" fill="#b2c1c7"/>
+<circle cx="305.03" cy="235.63" r="49" fill="#b7760d"/>
+</g>
+<g transform="translate(502 502)">
+<title>Grape</title>
+<circle cx="233" cy="233" r="233"/>
+<ellipse cx="134" cy="226" rx="93" ry="107" transform="rotate(-17.189 134 226)" fill="#5b4ab3"/>
+<circle cx="160.97" cy="235.63" r="49" fill="#4a163e"/>
+<ellipse cx="332" cy="226" rx="93" ry="107" transform="rotate(17.189 332 226)" fill="#5b4ab3"/>
+<circle cx="305.03" cy="235.63" r="49" fill="#4a163e"/>
+</g>
+<g transform="translate(992 502)">
+<title>Cherry</title>
+<circle cx="233" cy="233" r="233"/>
+<ellipse cx="134" cy="226" rx="93" ry="107" transform="rotate(-17.189 134 226)" fill="#ce1810"/>
+<circle cx="160.97" cy="235.63" r="49" fill="#efdfda"/>
+<ellipse cx="332" cy="226" rx="93" ry="107" transform="rotate(17.189 332 226)" fill="#ce1810"/>
+<circle cx="305.03" cy="235.63" r="49" fill="#efdfda"/>
+</g>
+</svg>
