@@ -27,7 +27,7 @@ main{max-width:1240px;margin:0 auto;padding:12px 16px 40px;display:grid;grid-tem
 @media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
 .stage{position:relative;aspect-ratio:1;max-width:560px;width:100%;margin:0 auto;touch-action:none}
 .stage svg.star{position:absolute;inset:0;width:100%;height:100%}
-.screen{position:absolute;left:21%;top:23.5%;width:58%;aspect-ratio:1;border-radius:50%;background:#000;box-shadow:0 0 0 6px #2a1f36,inset 0 0 18px #000;overflow:hidden;cursor:pointer}
+.screen{position:absolute;left:27%;top:29%;width:46%;aspect-ratio:1;border-radius:50%;background:#000;box-shadow:0 0 0 3px #211e31,0 0 0 6px #ddd6ff,0 5px 15px #44386688;overflow:hidden;cursor:pointer}
 .screen canvas{width:100%;height:100%;display:block}
 .state{text-align:center;margin-top:8px;color:var(--soft);font-weight:700}
 .state b{color:var(--ink)}
@@ -40,8 +40,8 @@ main{max-width:1240px;margin:0 auto;padding:12px 16px 40px;display:grid;grid-tem
 <section>
 <div class="stage" id="stage">
 <svg class="star" viewBox="-50 -50 100 100" aria-hidden="true">
-<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d6b8f2"/><stop offset="1" stop-color="#a77fd1"/></linearGradient></defs>
-<path id="starPath" fill="url(#g)" stroke="#8d66b8" stroke-width="1.2" stroke-linejoin="round"/>
+<defs><radialGradient id="g" cx=".42" cy=".35" r=".67"><stop stop-color="#fff"/><stop offset=".58" stop-color="#f6f1ff"/><stop offset=".84" stop-color="#c5c2df"/><stop offset="1" stop-color="#8786aa"/></radialGradient></defs>
+<path id="starPath" fill="url(#g)" stroke="#aaa6c6" stroke-width=".6" stroke-linejoin="round"/>
 </svg>
 <div class="screen" id="screen" role="button" aria-label="Auge antippen" tabindex="0"><canvas id="cv" width="466" height="466"></canvas></div>
 </div>
@@ -85,7 +85,7 @@ main{max-width:1240px;margin:0 auto;padding:12px 16px 40px;display:grid;grid-tem
 <h2>Einstellen</h2>
 <div class="rows" id="rows"></div>
 <div class="cols">
-<label><input type="color" id="cIris" value="#90a0ff"> Iris</label>
+<label><input type="color" id="cIris" value="#38b8ff"> Iris</label>
 <label><input type="color" id="cWhite" value="#ffffff"> Augapfel</label>
 <label><input type="color" id="cHeart" value="#ff5c93"> Herz</label>
 </div>
@@ -126,15 +126,15 @@ const W=466,C=W/2;
 const cv=$('cv'),ctx=cv.getContext('2d');
 const dpr=Math.min(2,window.devicePixelRatio||1);cv.width=W*dpr;cv.height=W*dpr;ctx.scale(dpr,dpr);
 // star outline (same profile idea as the CAD: 5 points, rounded)
-{const pts=[];for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,r=i%2?24:47;pts.push([Math.cos(a)*r,Math.sin(a)*r+3])}
-let d='';const n=pts.length,k=.32;for(let i=0;i<n;i++){const p=pts[i],a=pts[(i+n-1)%n],b=pts[(i+1)%n];const s=[p[0]+(a[0]-p[0])*k,p[1]+(a[1]-p[1])*k],e=[p[0]+(b[0]-p[0])*k,p[1]+(b[1]-p[1])*k];d+=(i?'L':'M')+s[0].toFixed(2)+' '+s[1].toFixed(2)+'Q'+p[0]+' '+p[1]+' '+e[0].toFixed(2)+' '+e[1].toFixed(2)}
+{const pts=[];for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,r=i%2?29:53;pts.push([Math.cos(a)*r,Math.sin(a)*r+3])}
+let d='';const n=pts.length,k=.27;for(let i=0;i<n;i++){const p=pts[i],a=pts[(i+n-1)%n],b=pts[(i+1)%n];const s=[p[0]+(a[0]-p[0])*k,p[1]+(a[1]-p[1])*k],e=[p[0]+(b[0]-p[0])*k,p[1]+(b[1]-p[1])*k];d+=(i?'L':'M')+s[0].toFixed(2)+' '+s[1].toFixed(2)+'Q'+p[0]+' '+p[1]+' '+e[0].toFixed(2)+' '+e[1].toFixed(2)}
 $('starPath').setAttribute('d',d+'Z')}
-const DEF={eyeW:188,eyeH:196,iris:115,pupil:77,blink:4.0,sleepAfter:45,gazeRange:44,bright:85};
+const DEF={eyeW:164,eyeH:169,iris:105,pupil:64,blink:4.0,sleepAfter:45,gazeRange:44,bright:85};
 const SL=[['eyeW','Augenbreite (Radius)',110,200,1,'px'],['eyeH','Augenhöhe (Radius)',110,210,1,'px'],['iris','Iris-Radius',50,130,1,'px'],['pupil','Pupillen-Radius',20,80,1,'px'],['gazeRange','Blickweite',10,80,1,'px'],['blink','Blinzeln alle',1.5,10,.5,'s'],['sleepAfter','Müde nach',10,180,5,'s'],['bright','Helligkeit',20,100,5,'%']];
 let P;try{P=Object.assign({},DEF,JSON.parse(localStorage.getItem('sh-eye')||'{}'))}catch(e){P=Object.assign({},DEF)}
 const save=()=>{try{localStorage.setItem('sh-eye',JSON.stringify(P))}catch(e){}};
 $('rows').innerHTML=SL.map(([k,l,a,b,s,u])=>`<label for="r_${k}">${l}<span id="v_${k}"></span><input type="range" id="r_${k}" min="${a}" max="${b}" step="${s}"></label>`).join('');
-const col={iris:'#90a0ff',white:'#ffffff',heart:'#ff5c93'};
+const col={iris:'#38b8ff',white:'#ffffff',heart:'#ff5c93'};
 try{Object.assign(col,JSON.parse(localStorage.getItem('sh-col')||'{}'))}catch(e){}
 const syncUI=()=>{for(const [k,,,,,u] of SL){$('r_'+k).value=P[k];$('v_'+k).textContent=P[k]+' '+u}$('cIris').value=col.iris;$('cWhite').value=col.white;$('cHeart').value=col.heart;writeCfg()};
 for(const [k,,,,,u] of SL)$('r_'+k).addEventListener('input',e=>{P[k]=+e.target.value;$('v_'+k).textContent=P[k]+' '+u;save();writeCfg()});
@@ -155,7 +155,7 @@ struct EyeConfig {
   uint16_t colWhite  = ${hex565(col.white)};  // RGB565 ${col.white}
   uint16_t colHeart  = ${hex565(col.heart)};  // RGB565 ${col.heart}
 };`}
-$('bReset').onclick=()=>{P=Object.assign({},DEF);Object.assign(col,{iris:'#90a0ff',white:'#ffffff',heart:'#ff5c93'});save();try{localStorage.removeItem('sh-col')}catch(e){}syncUI()};
+$('bReset').onclick=()=>{P=Object.assign({},DEF);Object.assign(col,{iris:'#38b8ff',white:'#ffffff',heart:'#ff5c93'});save();try{localStorage.removeItem('sh-col')}catch(e){}syncUI()};
 $('bCopy').onclick=async()=>{try{await navigator.clipboard.writeText($('cfg').textContent);$('bCopy').textContent='Kopiert'}catch(e){$('bCopy').textContent='Bitte markieren'}setTimeout(()=>$('bCopy').textContent='Kopieren',1500)};
 
 // ---------- state machine (wie in der Firmware geplant) ----------
@@ -216,7 +216,7 @@ function update(dt){
 }
 function heartPath(cx,cy,s){ctx.beginPath();ctx.moveTo(cx,cy+s*.9);ctx.bezierCurveTo(cx-s*1.5,cy-s*.1,cx-s*.9,cy-s*1.25,cx,cy-s*.45);ctx.bezierCurveTo(cx+s*.9,cy-s*1.25,cx+s*1.5,cy-s*.1,cx,cy+s*.9);ctx.closePath()}
 const pixels=document.createElement('canvas');
-pixels.width=pixels.height=58;
+pixels.width=pixels.height=48;
 const grid=pixels.getContext('2d');
 grid.imageSmoothingEnabled=false;
 function draw(){
@@ -227,19 +227,23 @@ function draw(){
  ctx.save();ctx.beginPath();ctx.ellipse(ox,oy,rx,ry,0,0,Math.PI*2);ctx.clip();
  ctx.fillStyle=col.white;ctx.fillRect(0,0,W,W);
  const ix=ox+A.gx*P.gazeRange,iy=oy+A.gy*P.gazeRange;
- // Iris mit zwei Farbstufen
+ // Farbbänder wie in eye.cpp
  const disc=(x,y,r,color)=>{ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill()};
  disc(ix,iy,P.iris,col.iris);
- disc(ix,iy,P.iris*.91,lighten(col.iris,.35));
+ ctx.save();ctx.clip();ctx.translate(ix,iy);ctx.transform(1,-.24,0,1,0,0);
+ for(const [level,tint] of [[-.12,lighten(col.iris,.35)],[.17,'#ff87bc'],[.68,'#ffda65']]){
+   ctx.fillStyle=tint;ctx.fillRect(-W,level*P.iris,2*W,W);
+ }
+ ctx.restore();
  // pupil: circle -> heart -> spiral
  const pr=P.pupil*(st===S.SLEEPY?1.15:1)*(1-.2*(A.mad||0));
- if(A.dz>.05){ctx.save();ctx.translate(ix,iy);ctx.rotate(A.spin);ctx.strokeStyle='#040312';ctx.lineWidth=7;ctx.lineCap='round';ctx.beginPath();for(let a=0;a<Math.PI*6;a+=.15){const r=a/(Math.PI*6)*P.iris*.85;ctx.lineTo(Math.cos(a)*r,Math.sin(a)*r)}ctx.globalAlpha=A.dz;ctx.stroke();ctx.restore()}
+ if(A.dz>.05){ctx.save();ctx.translate(ix,iy);ctx.rotate(A.spin);ctx.strokeStyle='#040312';ctx.lineWidth=12;ctx.lineCap='round';ctx.beginPath();for(let a=0;a<Math.PI*6;a+=.15){const r=a/(Math.PI*6)*P.iris*.85;ctx.lineTo(Math.cos(a)*r,Math.sin(a)*r)}ctx.globalAlpha=A.dz;ctx.stroke();ctx.restore()}
  ctx.globalAlpha=1-A.dz;
  ctx.fillStyle='#040312';ctx.beginPath();ctx.arc(ix,iy,pr*(1-A.heart*.999),0,Math.PI*2);ctx.fill();
  if(A.heart>.02){ctx.fillStyle=col.heart;const s=pr*(.7+.5*A.heart)*(1+.06*Math.sin(stT*12));heartPath(ix,iy+pr*.1,s);ctx.fill()}
  // Lichtreflexe
- disc(ix-P.iris*.39,iy-P.iris*.43,P.iris*.24,'white');
- disc(ix+P.iris*.33,iy+P.iris*.34,P.iris*.095,'white');
+ disc(ix+P.iris*.41,iy-P.iris*.43,P.iris*.26,'white');
+ disc(ix-P.iris*.32,iy+P.iris*.29,P.iris*.11,'white');
  ctx.globalAlpha=1;
  // upper lid
  const lidY=oy-ry-22*(1-A.lid)+A.lid*(ry*2+40);ctx.fillStyle='#000';ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(W,0);ctx.lineTo(W,lidY-24*A.lid);ctx.quadraticCurveTo(ox,lidY+40*(1-A.lid)-6,0,lidY-24*A.lid);ctx.closePath();ctx.fill();
@@ -248,11 +252,11 @@ function draw(){
  if(A.low>.01){const ly=oy+ry-A.low*ry*1.1;ctx.beginPath();ctx.moveTo(0,W);ctx.lineTo(W,W);ctx.lineTo(W,ly+40);ctx.quadraticCurveTo(ox,ly-60*A.low,0,ly+40);ctx.closePath();ctx.fill()}
  ctx.restore();
  // closed-eye line when sleeping
- if(A.lid>.92){ctx.strokeStyle=col.white;ctx.globalAlpha=(A.lid-.92)/.08;ctx.lineWidth=8;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(ox-rx*.75,oy+12);ctx.quadraticCurveTo(ox,oy+60,ox+rx*.75,oy+12);ctx.stroke()}
+ if(A.lid>.92){ctx.strokeStyle=col.white;ctx.globalAlpha=(A.lid-.92)/.08;ctx.lineWidth=14;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(ox-rx*.75,oy+12);ctx.quadraticCurveTo(ox,oy+60,ox+rx*.75,oy+12);ctx.stroke()}
  ctx.restore();
  for(const z of zs){ctx.globalAlpha=Math.max(0,1-z.t/3.2)*.8;ctx.fillStyle=col.iris;ctx.font=`800 ${z.s+z.t*8}px "Baloo 2",sans-serif`;ctx.fillText('z',z.x+z.t*22+Math.sin(z.t*3)*8,z.y-z.t*30)}
  ctx.globalAlpha=1;
- grid.drawImage(cv,0,0,58,58);
+ grid.drawImage(cv,0,0,48,48);
  ctx.imageSmoothingEnabled=false;
  ctx.drawImage(pixels,0,0,W,W);
  // Helligkeit wie beim AMOLED: alles gleichmäßig dunkler
