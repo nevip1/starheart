@@ -472,9 +472,9 @@ void setup() {
   uint32_t tSpr = millis();
   bool spr = eye.buildSprites();
   Serial.printf("Teile vorberechnet: %s (%lu ms)\n", spr ? "ok" : "FEHLER, langsamer Modus", millis() - tSpr);
-  bool fadeFace=false;
+  bool seamless=false;
   if (ui::beginBoot()) {
-    fadeFace=ui::builtInBoot();
+    seamless=ui::builtInBoot();
     uint32_t t=millis(); Rect area;
     while (ui::bootFrame(millis()-t,area)) {
       if (!area.empty()) drawRect(area);
@@ -482,20 +482,9 @@ void setup() {
     }
     ui::endBoot();
   }
-  if (fadeFace) disp::setBrightness(0);
-  disp::fill(0);
-  if (bands[0]) drawFrame();
-  if (fadeFace) {
-    // Use the OLED brightness register for a smooth reveal without redrawing
-    // the whole face every frame. The first face is already in display RAM.
-    uint32_t start=millis();
-    for (;;) {
-      float p=fminf(1,(millis()-start)/360.f);
-      disp::setBrightness((uint8_t)(CFG.brightness*p*p*(3-2*p)+.5f));
-      if(p>=1) break;
-      delay(12);
-    }
-  }
+  if (!seamless) disp::fill(0);
+  else s_prevFull={25,100,440,355};
+  drawFrame();
   s_tRender=s_tPush=s_pixels=0;
   if (ui::settings.vibration) motor::buzz(60, 160);                      // "Hallo"
   Serial.println("Befehle: t=antippen s=schuetteln z=muede i=Sensoren r0..r3=Drehung m=Menu n=Weiter +=Auswahl");

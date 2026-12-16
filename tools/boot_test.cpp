@@ -5,14 +5,14 @@
 #include <cstdio>
 int main() {
   unsigned hits=0;
-  for(int ms=0;ms<=2000;++ms) {
-    auto b=BootIntro::bounce(ms/1000.f);
+  for(int ms=0;ms<=2780;++ms) {
+    auto b=BootIntro::bounce(ms);
     assert(b.x*b.x+b.y*b.y <= (BootIntro::Wall+.005f)*(BootIntro::Wall+.005f));
-    assert(fabsf(b.dx*b.dx+b.dy*b.dy-1)<.0001f);
+    if(b.hits>hits) { assert(b.vx*b.nx+b.vy*b.ny<0); printf("impact %d ms\n",ms); }
     assert(b.hits>=hits); hits=b.hits;
   }
   assert(hits>=3);
-  printf("Pong collision test passed: %u bounces, unit speed preserved\n",hits);
+  printf("Pong collision test passed: %u bounces, inward reflections\n",hits);
   BootIntro intro; intro.reset();
   std::vector<uint16_t> partial(466*466), full(466*466);
   Rect r;
@@ -25,6 +25,6 @@ int main() {
     assert(partial==full);
   }
   assert(!intro.frame(BootIntro::Duration,r));
-  for(auto p:full) assert(p==0);
+  assert(full[226*466+63] && full[226*466+402]);
   printf("Intro dirty region test passed: %d frames, avg %ld pixels/frame\n",frames,pixels/frames);
 }

@@ -161,7 +161,7 @@ void paintMenu() {
 bool beginBoot() {
   if(settings.boot==2) { if(sdMounted) closeSD(); return false; }
   booting=true; lastFrame=-1; clipFrames=0;
-  intro.reset();
+  EyeConfig cfg; apply(cfg); intro.reset(cfg);
   if(settings.boot==0 && clipReady && sdMounted && alloc()) {
     clear();
     clip=SD.open("/boot.raw",FILE_READ);

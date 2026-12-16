@@ -46,7 +46,7 @@ Bewegen oder Berühren weckt es auf. Die Zs verschwinden sofort, die Augen öffn
 
 ### Was beim Start passieren soll
 
-1. Der Schriftzug nev© blendet ein und zieht sich in einen Saphirpunkt zusammen. Er prallt im perlmuttblauen Kreis physikalisch vom Rand ab; nach rund 4,5 Sekunden blendet die Iris zu Schwarz über und die Augen erscheinen weich.
+1. Aus dem © von nev© springt ein blauer Ball. Er prallt am runden Rand ab und teilt sich nach rund vier Sekunden in die beiden Augen. Die gesamte Animation dauert knapp fünf Sekunden.
 2. Die Augen erscheinen in der in `include/board.h` gewählten Ausrichtung. Bei Bedarf mit `r0` bis `r3` testen.
 
 ### Einstellungen und microSD

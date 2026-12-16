@@ -3,7 +3,7 @@
 #include <math.h>
 
 // Starheart intro: a rounded vector wordmark, a sapphire ball bouncing
-// around the circular screen, then a soft iris-to-black reveal.
+// around the circular screen, then the ball splits into the resting eyes.
 // Render scanlines directly; no framebuffer, textures, or SD reads.
 class BootIntro {
   struct Shape {
@@ -11,13 +11,14 @@ class BootIntro {
     uint16_t color=0;
     bool on=false;
   };
-  Shape field, prevField, comet, core, iris, shadow;
+  Shape parts[5];
+  EyeConfig cfg;
   float titleScale=1, titleAlpha=0;
   static constexpr float LogoX=132.5f, LogoY=232.5f, MarkX=181, MarkY=-14;
   Rect previous={0,0,-1,-1};
   int last=-1;
   static constexpr float C=232.5f;
-  static constexpr uint16_t Pearl=0xE73F, Sapphire=0x1956, LightBlue=0x7CFF;
+  static constexpr uint16_t LightBlue=0x54BF;
   static float clamp(float x) { return fminf(1,fmaxf(0,x)); }
   static float smooth(float x) { x=clamp(x); return x*x*(3-2*x); }
   static uint16_t blend(uint16_t a,uint16_t b,float f) {
@@ -76,9 +77,6 @@ class BootIntro {
   static void paint(const Shape &s,int y,int x0,int x1,uint16_t *out,int step,float clipL,float clipR) {
     float lo,hi;
     if(span(s,y,lo,hi))paintSpan(lo,hi,s.color,x0,x1,out,step,clipL,clipR);
-  }
-  static bool same(const Shape &a,const Shape &b) {
-    return a.on==b.on && (!a.on || (a.x==b.x && a.y==b.y && a.rx==b.rx && a.ry==b.ry && a.color==b.color));
   }
   static float tx(float x,float scale) { return LogoX+MarkX+(x-MarkX)*scale; }
   static float ty(float y,float scale) { return LogoY+MarkY+(y-MarkY)*scale; }
@@ -141,105 +139,99 @@ class BootIntro {
     path(c,sizeof(c)/sizeof(c[0]),1.4f,blue);
   }
 public:
-  struct Ball { float x,y,dx,dy; unsigned hits; };
-  static constexpr float Wall=216.f, Speed=600.f;
-  static constexpr unsigned Launch=1500, Coast=3500, Center=3900, EndWipe=4460, Duration=4500;
-  // Analytic ray/circle collision. Consume the full elapsed distance, even
-  // when a display frame is skipped; reflect velocity at the actual wall normal.
-  static Ball bounce(float seconds) {
-    Ball b={LogoX+MarkX-C,LogoY+MarkY-C,.76f,.6499231f,0};
-    float remaining=fmaxf(0,seconds)*Speed;
-    for(int i=0;i<24 && remaining>0;++i) {
-      float dot=b.x*b.dx+b.y*b.dy;
-      float d=fmaxf(0,dot*dot+Wall*Wall-b.x*b.x-b.y*b.y);
-      float hit=fmaxf(0,-dot+sqrtf(d));
-      if(remaining<hit) { b.x+=b.dx*remaining;b.y+=b.dy*remaining;break; }
-      b.x+=b.dx*hit;b.y+=b.dy*hit;remaining-=hit;
-      float len=sqrtf(b.x*b.x+b.y*b.y);
-      float nx=b.x/len,ny=b.y/len;
-      float n=b.dx*nx+b.dy*ny;
-      b.dx-=2*n*nx;b.dy-=2*n*ny;
-      b.x=nx*(Wall-.001f);b.y=ny*(Wall-.001f);++b.hits;
+  static constexpr unsigned Launch=980, Catch=3760, Split=4180, Duration=4960;
+  static constexpr float Wall=216;
+  struct Ball {
+    float x=81,y=-14,vx=-950,vy=-710,nx=0,ny=0;
+    int age=1000,hits=0;
+    void advance() {
+      age+=2;
+      if(age<46)return; // Hold contact while the ball deforms.
+      vy+=2.9f;
+      x+=vx*.002f; y+=vy*.002f;
+      float r2=x*x+y*y;
+      if(r2<Wall*Wall)return;
+      float r=sqrtf(r2);
+      nx=x/r; ny=y/r; x=nx*Wall; y=ny*Wall;
+      float v=vx*nx+vy*ny;
+      if(v<=0)return;
+      vx-=2*v*nx; vy-=2*v*ny;
+      // Small alternating tangential kicks keep successive throws distinct.
+      float kick=hits%2?175.f:-145.f;
+      vx-=ny*kick; vy+=nx*kick;
+      float k=(hits%2?1170.f:990.f)/sqrtf(vx*vx+vy*vy);
+      vx*=k; vy*=k; ++hits; age=0;
     }
+  };
+  static Ball bounce(unsigned ms) {
+    Ball b;
+    for(unsigned i=2;i<=ms;i+=2)b.advance();
     return b;
   }
-  void reset() {
-    previous={0,0,-1,-1}; last=-1;
-    titleScale=1;titleAlpha=0;
-    field=prevField=comet=core=iris=shadow=Shape{};
+  void reset(const EyeConfig &config=EyeConfig{}) {
+    cfg=config; previous={0,0,-1,-1}; last=-1;
+    titleAlpha=0; titleScale=1;
+    for(auto &s:parts)s=Shape{};
   }
   bool frame(uint32_t elapsed,Rect &dirty) {
     dirty={0,0,-1,-1};
     if(elapsed>=Duration)return false;
-    int tick=elapsed/16;
+    int tick=elapsed*60/1000;
     if(tick==last)return true;
-    bool first=last<0;last=tick;
-    if(elapsed>=EndWipe) {
-      if(!field.on&&!core.on&&titleAlpha<=0)return true;
-      field=comet=core=iris=shadow=Shape{};titleAlpha=0;
-      dirty={0,0,465,465};previous={0,0,-1,-1};return true;
-    }
+    last=tick;
     float ms=elapsed;
-    titleAlpha=smooth(ms/240.f)*(1-smooth((ms-650)/420));
-    titleScale=1-.86f*smooth((ms-650)/420);
-    float bloom=smooth((ms-980)/520);
-    float mx=LogoX+MarkX,my=LogoY+MarkY;
-    field=ellipse(mx+(C-mx)*bloom,my+(C-my)*bloom,230*bloom,230*bloom,0,
-                  blend(0x24BF,Pearl,smooth((ms-1030)/310)));
-    comet=core=iris=shadow=Shape{};
-    if(ms>=800 && ms<Center) {
-      float appear=smooth((ms-800)/260);
-      float x=mx,y=my,angle=0;
-      float rx=9.5f,ry=9.5f;
-      if(ms>=Launch) {
-        float travel=(fminf(ms,Coast)-Launch)/1000.f;
-        // Accelerate gently from the stationary copyright dot, then
-        // travel at constant speed between reflections.
-        travel=travel<.12f?travel*travel/.24f:travel-.06f;
-        Ball b=bounce(travel);
-        if(ms<Coast) {
-          x=C+b.x;y=C+b.y;angle=atan2f(b.dy,b.dx);
-          // Briefly compress at the wall and relax as the ball moves away.
-          float wall=fmaxf(0,1-(Wall-sqrtf(b.x*b.x+b.y*b.y))/20);
-          rx=9.5f-2.f*wall;ry=9.5f+2.f*wall;
-          if(wall>0) angle=atan2f(b.y,b.x);
-        } else {
-          // A cubic ease-out retains the last bounce tangent, then settles centrally.
-          float t=clamp((ms-Coast)/(Center-Coast)),u=1-t;
-          float bx=b.x+b.dx*Speed*.1333f,by=b.y+b.dy*Speed*.1333f;
-          float r=sqrtf(bx*bx+by*by);
-          if(r>Wall) { bx*=Wall/r; by*=Wall/r; }
-          x=C+u*u*u*b.x+3*u*u*t*bx;
-          y=C+u*u*u*b.y+3*u*u*t*by;
+    titleScale=1; titleAlpha=smooth(ms/185)*(1-smooth((ms-765)/310));
+    for(auto &s:parts)s=Shape{};
+    if(elapsed>=700 && elapsed<Split) {
+      float appear=smooth((ms-700)/275);
+      float x=81,y=-14,angle=0,rx=14,ry=14;
+      if(elapsed>=Launch) {
+        unsigned time=(elapsed<Catch?elapsed:Catch)-Launch;
+        Ball b=bounce(time);
+        x=b.x; y=b.y;
+        float contact=1-smooth((b.age-24)/65.f);
+        float flight=smooth(time/75.f);
+        angle=atan2f(b.vy,b.vx);
+        rx+=4*flight; ry-=3*flight;
+        if(contact>0) {
+          float ripple=smooth(b.age/22.f)*(1-smooth((b.age-24)/65.f));
+          parts[4]=ellipse(C+b.nx*230,C+b.ny*230,2*ripple,31*ripple,atan2f(b.ny,b.nx),0x7CFF);
+          angle=atan2f(b.ny,b.nx);
+          rx-=10*contact;ry+=11*contact;
+          x+=b.nx*(14-rx)*contact; y+=b.ny*(14-rx)*contact;
+        }
+        if(elapsed>=Catch) {
+          float t=(ms-Catch)/(Split-Catch),u=1-t;
+          float ax=x+b.vx*.12f,ay=y+b.vy*.12f;
+          float k=fminf(1,210/fmaxf(1,sqrtf(ax*ax+ay*ay)));
+          x=u*u*(u*x+3*t*ax*k);y=u*u*(u*y+3*t*ay*k);
+          rx+=(14-rx)*smooth(t);ry+=(14-ry)*smooth(t);
         }
       }
-      uint16_t inner=blend(0xA63F,Sapphire,smooth((ms-1000)/280));
-      comet=ellipse(x,y,(rx+2.0f)*appear,(ry+2.0f)*appear,angle,blend(blend(0x7CFF,LightBlue,bloom),Sapphire,smooth((ms-Coast)/(Center-Coast))));
-      core=ellipse(x,y,rx*appear,ry*appear,angle,inner);
+      parts[0]=ellipse(C+x,C+y,rx*appear,ry*appear,angle,blend(0x7CFF,LightBlue,appear));
+    } else if(elapsed>=Split) {
+      float t=(ms-Split)/(Duration-Split);
+      float spread=smooth(t/.79f),grow=smooth((t-.05f)/.92f);
+      float spring=sinf(6.283185f*grow)*grow*(1-grow);
+      float rx=14+(cfg.eyeRadiusX-14)*grow-20*spring;
+      float ry=14+(cfg.eyeRadiusY-14)*grow+19*spring;
+      float sep=(cfg.eyeRadiusX+6)*spread;
+      float pupil=cfg.pupilRadius*smooth((t-.37f)/.58f);
+      for(int i=0;i<2;++i) {
+        float side=i?1.f:-1.f;
+        parts[i]=ellipse(C+side*sep,C-7*grow,rx,ry,side*.3f*grow,
+                         blend(LightBlue,cfg.colIris,grow));
+        parts[i+2]=ellipse(C+side*(sep-.29f*rx*grow),C-7*grow+.09f*ry,pupil,pupil,0,cfg.colWhite);
+      }
     }
-    if(ms>=Center) {
-      float p=smooth((ms-Center)/(EndWipe-Center-35.f));
-      float r=11.5f+224*p;
-      float ring=2+8*p*(1-p);
-      iris=ellipse(C,C,r,r,0,blend(Sapphire,0,smooth((p-.75f)/.25f)));
-      shadow=ellipse(C,C,fmaxf(0,r-ring),fmaxf(0,r-ring),0,blend(Sapphire,0,smooth((ms-Center)/100.f)));
-    }
-    Rect now=join(titleBounds(),join(join(bounds(comet),bounds(core)),bounds(iris)));
-    dirty=first?Rect{0,0,465,465}:join(previous,now);
-    if(!same(field,prevField))dirty=join(dirty,join(bounds(field),bounds(prevField)));
-    previous=now;prevField=field;
+    Rect now=titleBounds();
+    for(auto &s:parts)now=join(now,bounds(s));
+    dirty=join(previous,now);previous=now;
     return true;
   }
   void renderRow(int y,int x0,int x1,uint16_t *out,int step) const {
     for(int x=x0;x<=x1;++x)out[(x-x0)*step]=0;
-    float d=230.f*230.f-(y-C)*(y-C);
-    if(d<=0)return;
-    float width=sqrtf(d),lo=C-width,hi=C+width;
-    paint(field,y,x0,x1,out,step,lo,hi);
-    paint(comet,y,x0,x1,out,step,lo,hi);
-    paint(core,y,x0,x1,out,step,lo,hi);
-    paint(iris,y,x0,x1,out,step,lo,hi);
-    paint(shadow,y,x0,x1,out,step,lo,hi);
     paintTitle(y,x0,x1,out,step);
+    for(auto &s:parts)paint(s,y,x0,x1,out,step,0,465);
   }
 };
