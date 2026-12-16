@@ -29,6 +29,19 @@ public:
 
   // Bereich (logische Pixel), in dem sich etwas zeigt
   Rect contentRect() const;
+  // Nur im einfachen Zustand bewegt sich ausschließlich die obere Lidkante.
+  bool lidBand(Rect &band) const {
+    if (low_ != 0 || mad_ != 0 || zAny_ || p_.lineOn || st_ == Mood::SLEEP) return false;
+    band = contentRect();
+    float lo = ylid_[band.x0], hi = lo;
+    for (int x = band.x0 + 1; x <= band.x1; ++x) {
+      if (ylid_[x] < lo) lo = ylid_[x];
+      if (ylid_[x] > hi) hi = ylid_[x];
+    }
+    band.y0 = (int16_t)lo - 2;
+    band.y1 = (int16_t)hi + 2;
+    return true;
+  }
   // Ein Pixel (logische Koordinaten) als RGB565
   uint16_t shade(int x, int y) const;
   // Pro Frame einmal aufrufen, bevor shade() benutzt wird
