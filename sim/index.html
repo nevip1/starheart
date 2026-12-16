@@ -85,8 +85,8 @@ main{max-width:1240px;margin:0 auto;padding:12px 16px 40px;display:grid;grid-tem
 <h2>Einstellen</h2>
 <div class="rows" id="rows"></div>
 <div class="cols">
-<label><input type="color" id="cIris" value="#8f5fe0"> Iris</label>
-<label><input type="color" id="cWhite" value="#fbf6ff"> Augapfel</label>
+<label><input type="color" id="cIris" value="#90a0ff"> Iris</label>
+<label><input type="color" id="cWhite" value="#ffffff"> Augapfel</label>
 <label><input type="color" id="cHeart" value="#ff5c93"> Herz</label>
 </div>
 <div class="acts" style="margin-top:14px"><button class="alt" id="bReset">Zurücksetzen</button></div>
@@ -129,12 +129,12 @@ const dpr=Math.min(2,window.devicePixelRatio||1);cv.width=W*dpr;cv.height=W*dpr;
 {const pts=[];for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,r=i%2?24:47;pts.push([Math.cos(a)*r,Math.sin(a)*r+3])}
 let d='';const n=pts.length,k=.32;for(let i=0;i<n;i++){const p=pts[i],a=pts[(i+n-1)%n],b=pts[(i+1)%n];const s=[p[0]+(a[0]-p[0])*k,p[1]+(a[1]-p[1])*k],e=[p[0]+(b[0]-p[0])*k,p[1]+(b[1]-p[1])*k];d+=(i?'L':'M')+s[0].toFixed(2)+' '+s[1].toFixed(2)+'Q'+p[0]+' '+p[1]+' '+e[0].toFixed(2)+' '+e[1].toFixed(2)}
 $('starPath').setAttribute('d',d+'Z')}
-const DEF={eyeW:150,eyeH:168,iris:92,pupil:44,blink:4.0,sleepAfter:45,gazeRange:44,bright:85};
+const DEF={eyeW:188,eyeH:196,iris:115,pupil:77,blink:4.0,sleepAfter:45,gazeRange:44,bright:85};
 const SL=[['eyeW','Augenbreite (Radius)',110,200,1,'px'],['eyeH','Augenhöhe (Radius)',110,210,1,'px'],['iris','Iris-Radius',50,130,1,'px'],['pupil','Pupillen-Radius',20,80,1,'px'],['gazeRange','Blickweite',10,80,1,'px'],['blink','Blinzeln alle',1.5,10,.5,'s'],['sleepAfter','Müde nach',10,180,5,'s'],['bright','Helligkeit',20,100,5,'%']];
 let P;try{P=Object.assign({},DEF,JSON.parse(localStorage.getItem('sh-eye')||'{}'))}catch(e){P=Object.assign({},DEF)}
 const save=()=>{try{localStorage.setItem('sh-eye',JSON.stringify(P))}catch(e){}};
 $('rows').innerHTML=SL.map(([k,l,a,b,s,u])=>`<label for="r_${k}">${l}<span id="v_${k}"></span><input type="range" id="r_${k}" min="${a}" max="${b}" step="${s}"></label>`).join('');
-const col={iris:'#8f5fe0',white:'#fbf6ff',heart:'#ff5c93'};
+const col={iris:'#90a0ff',white:'#ffffff',heart:'#ff5c93'};
 try{Object.assign(col,JSON.parse(localStorage.getItem('sh-col')||'{}'))}catch(e){}
 const syncUI=()=>{for(const [k,,,,,u] of SL){$('r_'+k).value=P[k];$('v_'+k).textContent=P[k]+' '+u}$('cIris').value=col.iris;$('cWhite').value=col.white;$('cHeart').value=col.heart;writeCfg()};
 for(const [k,,,,,u] of SL)$('r_'+k).addEventListener('input',e=>{P[k]=+e.target.value;$('v_'+k).textContent=P[k]+' '+u;save();writeCfg()});
@@ -155,7 +155,7 @@ struct EyeConfig {
   uint16_t colWhite  = ${hex565(col.white)};  // RGB565 ${col.white}
   uint16_t colHeart  = ${hex565(col.heart)};  // RGB565 ${col.heart}
 };`}
-$('bReset').onclick=()=>{P=Object.assign({},DEF);Object.assign(col,{iris:'#8f5fe0',white:'#fbf6ff',heart:'#ff5c93'});save();try{localStorage.removeItem('sh-col')}catch(e){}syncUI()};
+$('bReset').onclick=()=>{P=Object.assign({},DEF);Object.assign(col,{iris:'#90a0ff',white:'#ffffff',heart:'#ff5c93'});save();try{localStorage.removeItem('sh-col')}catch(e){}syncUI()};
 $('bCopy').onclick=async()=>{try{await navigator.clipboard.writeText($('cfg').textContent);$('bCopy').textContent='Kopiert'}catch(e){$('bCopy').textContent='Bitte markieren'}setTimeout(()=>$('bCopy').textContent='Kopieren',1500)};
 
 // ---------- state machine (wie in der Firmware geplant) ----------
@@ -215,6 +215,10 @@ function update(dt){
  zs=zs.filter(z=>(z.t+=dt)<3.2);
 }
 function heartPath(cx,cy,s){ctx.beginPath();ctx.moveTo(cx,cy+s*.9);ctx.bezierCurveTo(cx-s*1.5,cy-s*.1,cx-s*.9,cy-s*1.25,cx,cy-s*.45);ctx.bezierCurveTo(cx+s*.9,cy-s*1.25,cx+s*1.5,cy-s*.1,cx,cy+s*.9);ctx.closePath()}
+const pixels=document.createElement('canvas');
+pixels.width=pixels.height=58;
+const grid=pixels.getContext('2d');
+grid.imageSmoothingEnabled=false;
 function draw(){
  ctx.clearRect(0,0,W,W);ctx.fillStyle='#000';ctx.fillRect(0,0,W,W);
  ctx.save();
@@ -222,25 +226,20 @@ function draw(){
  // eye white clip with lids
  ctx.save();ctx.beginPath();ctx.ellipse(ox,oy,rx,ry,0,0,Math.PI*2);ctx.clip();
  ctx.fillStyle=col.white;ctx.fillRect(0,0,W,W);
- {const v=parseInt(col.iris.slice(1),16),dr=Math.round((v>>16)*.55),dg=Math.round((v>>8&255)*.55),db=Math.round((v&255)*.55);
-  ctx.save();ctx.translate(ox,oy);ctx.scale(1,ry/rx);const sg=ctx.createRadialGradient(0,0,0,0,0,rx);
-  for(const e of [0,.5,.7,.85,1])sg.addColorStop(e,`rgba(${dr},${dg},${db},${(e**4*.16).toFixed(3)})`);
-  ctx.fillStyle=sg;ctx.fillRect(-W,-W,2*W,2*W);ctx.restore()}
  const ix=ox+A.gx*P.gazeRange,iy=oy+A.gy*P.gazeRange;
- // iris
- const g=ctx.createRadialGradient(ix-P.iris*.3,iy-P.iris*.35,P.iris*.1,ix,iy,P.iris);g.addColorStop(0,lighten(col.iris,.35));g.addColorStop(1,col.iris);
- ctx.fillStyle=g;ctx.beginPath();ctx.arc(ix,iy,P.iris,0,Math.PI*2);ctx.fill();
- {const rg=ctx.createRadialGradient(ix,iy,P.iris*.82,ix,iy,P.iris);rg.addColorStop(0,'rgba(0,0,0,0)');rg.addColorStop(.5,'rgba(0,0,0,.095)');rg.addColorStop(1,'rgba(0,0,0,.38)');ctx.fillStyle=rg;ctx.beginPath();ctx.arc(ix,iy,P.iris,0,Math.PI*2);ctx.fill()}
+ // Iris mit zwei Farbstufen
+ const disc=(x,y,r,color)=>{ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill()};
+ disc(ix,iy,P.iris,col.iris);
+ disc(ix,iy,P.iris*.91,lighten(col.iris,.35));
  // pupil: circle -> heart -> spiral
  const pr=P.pupil*(st===S.SLEEPY?1.15:1)*(1-.2*(A.mad||0));
- if(A.dz>.05){ctx.save();ctx.translate(ix,iy);ctx.rotate(A.spin);ctx.strokeStyle='#120a1c';ctx.lineWidth=7;ctx.lineCap='round';ctx.beginPath();for(let a=0;a<Math.PI*6;a+=.15){const r=a/(Math.PI*6)*P.iris*.85;ctx.lineTo(Math.cos(a)*r,Math.sin(a)*r)}ctx.globalAlpha=A.dz;ctx.stroke();ctx.restore()}
+ if(A.dz>.05){ctx.save();ctx.translate(ix,iy);ctx.rotate(A.spin);ctx.strokeStyle='#040312';ctx.lineWidth=7;ctx.lineCap='round';ctx.beginPath();for(let a=0;a<Math.PI*6;a+=.15){const r=a/(Math.PI*6)*P.iris*.85;ctx.lineTo(Math.cos(a)*r,Math.sin(a)*r)}ctx.globalAlpha=A.dz;ctx.stroke();ctx.restore()}
  ctx.globalAlpha=1-A.dz;
- ctx.fillStyle='#120a1c';ctx.beginPath();ctx.arc(ix,iy,pr*(1-A.heart*.999),0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#040312';ctx.beginPath();ctx.arc(ix,iy,pr*(1-A.heart*.999),0,Math.PI*2);ctx.fill();
  if(A.heart>.02){ctx.fillStyle=col.heart;const s=pr*(.7+.5*A.heart)*(1+.06*Math.sin(stT*12));heartPath(ix,iy+pr*.1,s);ctx.fill()}
- // highlights
- ctx.fillStyle='rgba(255,255,255,.92)';ctx.beginPath();ctx.ellipse(ix-P.iris*.38,iy-P.iris*.42,P.iris*.2,P.iris*.15,-.6,0,Math.PI*2);ctx.fill();
- ctx.beginPath();ctx.arc(ix+P.iris*.35,iy+P.iris*.32,P.iris*.08,0,Math.PI*2);ctx.fill();
- ctx.globalAlpha*=.8;ctx.beginPath();ctx.arc(ix-P.iris*.12,iy-P.iris*.62,P.iris*.045,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1-A.dz;
+ // Lichtreflexe
+ disc(ix-P.iris*.39,iy-P.iris*.43,P.iris*.24,'white');
+ disc(ix+P.iris*.33,iy+P.iris*.34,P.iris*.095,'white');
  ctx.globalAlpha=1;
  // upper lid
  const lidY=oy-ry-22*(1-A.lid)+A.lid*(ry*2+40);ctx.fillStyle='#000';ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(W,0);ctx.lineTo(W,lidY-24*A.lid);ctx.quadraticCurveTo(ox,lidY+40*(1-A.lid)-6,0,lidY-24*A.lid);ctx.closePath();ctx.fill();
@@ -253,6 +252,9 @@ function draw(){
  ctx.restore();
  for(const z of zs){ctx.globalAlpha=Math.max(0,1-z.t/3.2)*.8;ctx.fillStyle=col.iris;ctx.font=`800 ${z.s+z.t*8}px "Baloo 2",sans-serif`;ctx.fillText('z',z.x+z.t*22+Math.sin(z.t*3)*8,z.y-z.t*30)}
  ctx.globalAlpha=1;
+ grid.drawImage(cv,0,0,58,58);
+ ctx.imageSmoothingEnabled=false;
+ ctx.drawImage(pixels,0,0,W,W);
  // Helligkeit wie beim AMOLED: alles gleichmäßig dunkler
  ctx.fillStyle=`rgba(0,0,0,${1-Math.sqrt(A.dim*P.bright/100)})`;ctx.fillRect(0,0,W,W);
 }
