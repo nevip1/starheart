@@ -204,19 +204,26 @@ function update(dt){
  if(st===S.DIZZY&&stT>2.8){setState(S.MAD);A.side=Math.random()<.5?-1:1}
  if(st===S.MAD&&stT>2.6)setState(S.AWAKE);
  // gaze
- if(tiltOn&&st!==S.MAD&&st!==S.SLEEP){A.tx=tilt.x;A.ty=tilt.y}
+ if(st===S.DIZZY){
+   const strength=Math.max(0,1-stT/2.8);
+   A.tx=strength*Math.cos(A.spin);A.ty=.9*strength*Math.sin(A.spin);
+ }else if(tiltOn&&st!==S.MAD&&st!==S.SLEEP){A.tx=tilt.x;A.ty=tilt.y}
  else if(st===S.AWAKE||st===S.LOVE){sacT-=dt;if(sacT<=0){sacT=1+Math.random()*2.2;const a=Math.random()*Math.PI*2,r=Math.random()<.35?0:.3+Math.random()*.6;A.tx=Math.cos(a)*r;A.ty=Math.sin(a)*r*.8}}
  else if(st===S.MAD){A.tx=(A.side||1)*.75;A.ty=.1}
  else if(st===S.SLEEPY){A.tx=0;A.ty=.35}else{A.tx=0;A.ty=0}
- A.gx=ease(A.gx,A.tx,tiltOn?10:14,dt);A.gy=ease(A.gy,A.ty,tiltOn?10:14,dt);
+ A.gx=ease(A.gx,A.tx,st===S.DIZZY?21:tiltOn?12:10,dt);A.gy=ease(A.gy,A.ty,st===S.DIZZY?21:tiltOn?12:10,dt);
  // blink
  blinkT+=dt;let blink=0;
- if(st===S.AWAKE||st===S.LOVE){if(blinkT>nextBlink){blinkT=0;nextBlink=P.blink*(.6+Math.random()*.8)}const b=blinkT/.16;blink=b<1?Math.sin(b*Math.PI):0}
+ if(st===S.AWAKE||st===S.LOVE){if(blinkT>nextBlink){blinkT=0;nextBlink=P.blink*(.6+Math.random()*.8)}const b=blinkT/.20;blink=b<1?Math.sin(b*Math.PI):0}
  A.lidT=st===S.SLEEPY?.55+.08*Math.sin(stT*1.6):st===S.SLEEP?1:st===S.DIZZY?.12:st===S.MAD?.30:0;
  A.lid=Math.max(ease(A.lid,A.lidT,st===S.SLEEP?2.2:9,dt),blink);
  A.lowT=st===S.LOVE?.38:0;A.low=ease(A.low,A.lowT,10,dt);
  A.heartT=st===S.LOVE?1:0;A.heart=ease(A.heart,A.heartT,12,dt);
- A.dzT=st===S.DIZZY?1:0;A.dz=ease(A.dz,A.dzT,8,dt);A.spin+=dt*(4+6*A.dz);
+ A.dzT=st===S.DIZZY?1:0;A.dz=ease(A.dz,A.dzT,8,dt);
+ if(st===S.DIZZY||A.dz>.05){
+   const coast=st===S.DIZZY?Math.max(0,1-stT/2.8):0;
+   A.spin=(A.spin+dt*(2+13*coast*coast))%(2*Math.PI);
+ }
  A.mad=ease(A.mad||0,st===S.MAD?1:0,10,dt);
  A.dimT=st===S.SLEEP?.25:1;A.dim=ease(A.dim,A.dimT,1.5,dt);
  if(st===S.SLEEP&&Math.random()<dt*.9)zs.push({x:300,y:140,t:0,s:16+Math.random()*12});
