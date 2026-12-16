@@ -149,53 +149,11 @@ void Eye::tap() {
 void Eye::shake() {
   poke();
   if (st_ == Mood::SHAKE) return; // Sensor-Nachschwingen startet den Clip nicht neu.
+  shakeIndex_ = (shakeIndex_ + 1) % 3;
   setMood(Mood::SHAKE);
   buzz_ = true;
 }
 
-struct Burst { float lid, low, x, y, ice; };
-static Burst burstAt(float seconds) {
-  // Millisekunden, beide Lider, Blick und Farbmischung in Prozent.
-  struct Beat { int ms, lid, low, x, y, ice; };
-  static const Beat beats[] = {
-    {0, 0, 0, 0, 0, 0},
-    {105, 100, 0, 0, -38, 0},
-    {165, 100, 0, 0, -90, 64},
-    {310, 0, 29, 0, -100, 100},
-    {415, 2, 34, 0, -94, 100},
-    {510, 100, 0, 0, -80, 100},
-    {545, 100, 0, 0, -80, 100},
-    {670, 0, 32, 0, -95, 100},
-    {810, 3, 36, 0, -87, 100},
-    {920, 100, 0, 0, -80, 100},
-    {960, 100, 0, 0, -65, 100},
-    {1090, 2, 30, 89, -45, 100},
-    {1190, 100, 0, 80, -42, 100},
-    {1230, 100, 0, 80, -42, 100},
-    {1380, 0, 32, 95, -38, 100},
-    {1660, 3, 34, 92, -38, 100},
-    {1780, 100, 0, 50, -40, 100},
-    {1830, 100, 0, -45, -40, 100},
-    {1990, 0, 30, -98, -33, 100},
-    {2350, 2, 34, -93, -33, 100},
-    {2490, 100, 0, -48, -25, 100},
-    {2650, 100, 0, 0, -32, 100},
-    {2900, 38, 0, 0, -63, 92},
-    {3180, 42, 0, 0, -54, 0},
-    {3420, 42, 0, 0, -54, 0},
-    {3920, 0, 0, 0, 0, 0},
-  };
-  float ms = seconds*1000;
-  for (unsigned i=1; i<sizeof(beats)/sizeof(Beat); ++i) {
-    const Beat &a = beats[i-1], &b = beats[i];
-    if (ms >= b.ms) continue;
-    float t = (ms-a.ms)/(b.ms-a.ms);
-    t = t*t*(3-2*t);
-    auto lerp = [t](int x,int y){ return (x+(y-x)*t)*.01f; };
-    return {lerp(a.lid,b.lid),lerp(a.low,b.low),lerp(a.x,b.x),lerp(a.y,b.y),lerp(a.ice,b.ice)};
-  }
-  return {};
-}
 void Eye::dizzy() {
   poke();
   if (st_ == Mood::DIZZY) { stT_ = 0; return; }  // weiter schwindelig
@@ -212,10 +170,10 @@ void Eye::update(float dt) {
   if (st_ == Mood::SLEEPY && stT_ > 8) setMood(Mood::SLEEP);
   if (st_ == Mood::LOVE && stT_ > 2.4f) setMood(Mood::AWAKE);
   if (st_ == Mood::DIZZY && stT_ > 2.8f) { setMood(Mood::MAD); madSide_ = rnd() < .5f ? -1.f : 1.f; }
-  if (st_ == Mood::SHAKE && stT_ >= 3.92f) setMood(Mood::AWAKE);
+  Pose pose;
+  if (st_ == Mood::SHAKE && !animation::shakePose(shakeIndex_,stT_,pose))
+    setMood(Mood::AWAKE);
   const bool burst = st_ == Mood::SHAKE;
-  Burst beat = burst ? burstAt(stT_) : Burst{};
-  ice_ = burst ? beat.ice : easeSnap(ice_, 0, 20, dt);
   if (st_ == Mood::MAD && stT_ > 2.6f) setMood(Mood::AWAKE);
 
   // Leerlauf unterbricht weder Eingaben noch das Einschlafen.
@@ -223,9 +181,8 @@ void Eye::update(float dt) {
     motion_ = (Motion)((unsigned)(rnd()*6) % 6);
     elapsed_ = 0;
   }
-  Pose pose;
   if (motion_ != Motion::Count) elapsed_ += dt;
-  bool active = sampleMotion(motion_, elapsed_, pose);
+  bool active = burst || sampleMotion(motion_, elapsed_, pose);
   if (!active && motion_ != Motion::Count) {
     motion_ = Motion::Count;
     nextAct_ = 5 + rnd()*5;
@@ -236,9 +193,7 @@ void Eye::update(float dt) {
 
   // Blick
   if (stT_ >= .72f) waking_ = false;
-  if (burst) {
-    tx_ = beat.x; ty_ = beat.y;
-  } else if (st_ == Mood::DIZZY) {
+  if (st_ == Mood::DIZZY) {
     // Sanft auslaufende Kreisbewegung, unabhängig vom zitternden Sensor.
     float strength = clamp01(1 - stT_ / 2.8f);
     tx_ = strength * cosf(spin_);
@@ -277,7 +232,7 @@ void Eye::update(float dt) {
   }
   else if (st_ == Mood::SLEEPY) { tx_ = 0; ty_ = .35f; }
   else { tx_ = 0; ty_ = 0; }
-  float k = burst ? 35 : active ? 36 : st_ == Mood::DIZZY ? 21 : (tiltOn_ ? 12 : 16);
+  float k = burst ? 22 : active ? 36 : st_ == Mood::DIZZY ? 21 : (tiltOn_ ? 12 : 16);
   gx_ = easeSnap(gx_, tx_, k, dt); gy_ = easeSnap(gy_, ty_, k, dt);
 
   float lidT = st_ == Mood::SLEEPY ? .55f + .08f * sinf(stT_ * 1.6f)
@@ -286,15 +241,16 @@ void Eye::update(float dt) {
              : st_ == Mood::MAD    ? .30f : 0.0f;
   if (active) lidT = pose.upper;
   if (waking_ && stT_ < .15f) lidT = .53f;
-  if (burst) { lidT = beat.lid; pose.lower = beat.low; }
-  lid_ = easeSnap(lid_, lidT, burst ? 65 : waking_ ? 22 : st_ == Mood::SLEEP ? 2.2f : 9, dt);
-  low_ = easeSnap(low_, st_ == Mood::LOVE ? .38f : pose.lower, burst ? 48 : 10, dt);
+  lid_ = easeSnap(lid_, lidT, burst ? 19 : waking_ ? 22 : st_ == Mood::SLEEP ? 2.2f : 9, dt);
+  low_ = easeSnap(low_, st_ == Mood::LOVE ? .38f : pose.lower, burst ? 18 : 10, dt);
   // Die Hülle folgt den Pupillen mit etwas Verzögerung.
-  followX_ = easeSnap(followX_, gx_, burst ? 23 : 12, dt);
-  followY_ = easeSnap(followY_, gy_, burst ? 23 : 12, dt);
-  float stretch = .32f*(scale_-1) - .22f*lid_ - .16f*low_
-                + .06f*fabsf(gy_) + .19f*ice_*(1-lid_);
-  flex_ = easeSnap(flex_, stretch, burst ? 34 : 16, dt);
+  // Nach dem ersten Rückfedern bewegen sich nur die Pupillen weiter.
+  // Dann reichen kleine Ausschnitte für die restliche Animation.
+  float body = burst ? clamp01((.55f-stT_)/.26f) : 1;
+  followX_ = easeSnap(followX_, gx_*body, burst ? 18 : 12, dt);
+  followY_ = easeSnap(followY_, gy_*body, burst ? 18 : 12, dt);
+  float stretch = .32f*(scale_-1) - .22f*lid_ - .16f*low_ + .06f*fabsf(gy_);
+  flex_ = easeSnap(flex_, stretch*body, burst ? 18 : 16, dt);
   heart_ = easeSnap(heart_, st_ == Mood::LOVE ? 1 : 0, 12, dt);
   dz_ = easeSnap(dz_, st_ == Mood::DIZZY ? 1 : 0, 8, dt);
   if (st_ == Mood::DIZZY || dz_ > .05f) {
@@ -317,9 +273,9 @@ void Eye::prepare() {
   p.rx = c_.eyeRadiusX * (1-.32f*flex_);
   p.ry = c_.eyeRadiusY * (1+flex_);
   p.R = (float)c_.irisRadius;
-  p.ix = p.ox + gx_ * (c_.gazeRange+ice_*19);
-  p.iy = p.oy + (.09f-.24f*ice_)*p.ry + gy_ * (c_.gazeRange+ice_*14);
-  p.pr = c_.pupilRadius * scale_ * (1+.13f*ice_) * (st_ == Mood::SLEEPY ? 1.15f : 1.0f) * (1 - .2f * mad_);
+  p.ix = p.ox + gx_ * c_.gazeRange;
+  p.iy = p.oy + .09f*p.ry + gy_ * c_.gazeRange;
+  p.pr = c_.pupilRadius * scale_ * (st_ == Mood::SLEEPY ? 1.15f : 1.0f) * (1 - .2f * mad_);
   p.irx = 1.0f / p.rx; p.iry = 1.0f / p.ry;
   float m = 1.5f / fminf(p.rx, p.ry);
   p.eIn2 = (1 - m) * (1 - m); p.eOut2 = (1 + m) * (1 + m);
@@ -343,11 +299,6 @@ void Eye::prepare() {
 
   from565(c_.colWhite, p.white); from565(c_.colIris, p.iris); from565(c_.colHeart, p.heartC);
 
-  if (ice_ > 0) {
-    const float frost[3] = {176,224,255}, blue[3] = {32,92,168};
-    mix3(p.iris,frost,ice_); mix3(p.white,blue,ice_);
-  }
-
   // Lidkanten hängen nur von der Spalte ab -> einmal pro Bild statt pro Pixel
   for (int x = 0; x < 466; x++) {
     float side = x < p.split ? -1.f : 1.f;
@@ -365,7 +316,7 @@ void Eye::prepare() {
   // für den schnellen Zeichner: Irismitte je Auge, aktuelle Teile auswählen
   for (int e = 0; e < 2; e++) {
     float side = e ? 1.f : -1.f;
-    af_[e] = p.ix + side * (p.rx + 6) - side * (.29f-.21f*ice_) * p.rx - .5f;
+    af_[e] = p.ix + side * (p.rx + 6) - side * .29f * p.rx - .5f;
     ax_[e] = (int16_t)lrintf(af_[e]);
   }
   ayf_ = p.iy - .5f; ay_ = (int16_t)lrintf(ayf_);
@@ -450,7 +401,6 @@ template <class MK> static inline uint8_t maskAt(const MK *mp, int dx, int dy) {
 // Kante oder Mischfarbe und muss bei jeder Bewegung übertragen werden.
 bool Eye::classify(Coverage &map) const {
   if (zAny_ || p_.lineOn || heart_ != 0 || dz_ != 0 || !sprites_) return false;
-  map.tint = ice_;
   const float radius = TILE*.707107f + .5f;
   float outer = prr_+radius, inner = fmaxf(0,prr_-radius);
   for (int i=0; i<GRID; ++i) {
@@ -494,8 +444,7 @@ bool Eye::classify(Coverage &map) const {
 uint32_t Eye::outlineKey() const {
   uint32_t h = hmix(2166136261u,followX_,16777216);
   h = hmix(h,followY_,16777216);
-  h = hmix(h,flex_,16777216);
-  return hmix(h,ice_,16777216);
+  return hmix(h,flex_,16777216);
 }
 uint32_t Eye::shapeKey() const {
   uint32_t h = outlineKey();
@@ -738,7 +687,7 @@ uint16_t Eye::shade(int x, int y) const {
   }
 
   if (eyeCov > 0) {
-    float idx = px - p.ix + side*(.29f-.21f*ice_)*p.rx, idy = py - p.iy;
+    float idx = px - p.ix + side*.29f*p.rx, idy = py - p.iy;
     float d2 = idx*idx + idy*idy;
     float bound = p.heartOn ? 2*p.hk : fmaxf(p.R+7,p.pr+1);
     if (!extras) {

@@ -4,8 +4,72 @@
 // Kleine Bewegungsabläufe statt Videobildern. Die ersten sechs laufen auch im Leerlauf.
 enum class Motion : uint8_t { Wonder, Track, Shy, Roll, Nod, Peek, Excited, Nuzzle, Sad, Anxious, Shiver, Startle, Count };
 struct Pose { float x=0, y=0, scale=1, upper=0, lower=0; };
-inline bool sampleMotion(Motion id, float seconds, Pose &pose) {
+namespace animation {
   struct Key { uint16_t ms; int8_t x, y; uint8_t scale, upper, lower; };
+  struct Clip { const Key *keys; unsigned size; };
+inline bool sample(const Clip &clip, float seconds, Pose &pose) {
+  const float ms = seconds * 1000;
+  for (unsigned i = 1; i < clip.size; ++i) {
+    const Key &a = clip.keys[i-1], &b = clip.keys[i];
+    if (ms >= b.ms) continue;
+    float t = (ms - a.ms) / (b.ms - a.ms);
+    t = t*t*(3-2*t);
+    auto blend = [t](int x, int y) { return (x + (y-x)*t)*.01f; };
+    pose.x = blend(a.x,b.x); pose.y = blend(a.y,b.y);
+    pose.scale = blend(a.scale,b.scale);
+    pose.upper = blend(a.upper,b.upper); pose.lower = blend(a.lower,b.lower);
+    return true;
+  }
+  return false;
+}
+
+// Kurzes Zusammenziehen, dann verschiedene Blickbewegungen ohne Farbwechsel.
+inline bool shakePose(unsigned index, float seconds, Pose &pose) {
+  static const Key checkSides[] = {
+    {0, 0, 0, 100, 0, 0},
+    {150, -18, 31, 93, 22, 6},
+    {380, 7, -90, 74, 0, 0},
+    {600, 7, -90, 74, 0, 0},
+    {865, 91, -18, 88, 0, 0},
+    {1080, 91, -18, 88, 0, 0},
+    {1350, -61, 5, 96, 0, 0},
+    {1570, -61, 5, 96, 0, 0},
+    {1920, 0, 0, 100, 0, 0}
+  };
+  static const Key lookAround[] = {
+    {0, 0, 0, 100, 0, 0},
+    {175, 43, 12, 105, 19, 8},
+    {420, -81, -39, 77, 0, 0},
+    {720, -81, -39, 77, 0, 0},
+    {980, 0, -94, 86, 0, 0},
+    {1210, 75, -41, 90, 0, 0},
+    {1430, 46, 16, 104, 0, 0},
+    {1630, -14, 8, 98, 0, 0},
+    {1920, 0, 0, 100, 0, 0}
+  };
+  static const Key wobble[] = {
+    {0, 0, 0, 100, 0, 0},
+    {175, -22, 37, 96, 25, 4},
+    {425, 70, -57, 81, 0, 0},
+    {680, 70, -57, 81, 0, 0},
+    {980, -65, 8, 91, 0, 0},
+    {1220, 41, 20, 106, 0, 0},
+    {1440, -24, -10, 98, 0, 0},
+    {1660, 10, 4, 101, 0, 0},
+    {1920, 0, 0, 100, 0, 0}
+  };
+  static const Clip variants[] = {
+    {checkSides, sizeof(checkSides)/sizeof(Key)},
+    {lookAround, sizeof(lookAround)/sizeof(Key)},
+    {wobble, sizeof(wobble)/sizeof(Key)}
+  };
+  return sample(variants[index%3], seconds, pose);
+}
+}
+
+inline bool sampleMotion(Motion id, float seconds, Pose &pose) {
+  using animation::Key;
+  using animation::Clip;
   static const Key Wonder[] = {
     {0, 0, 0, 100, 0, 0}, {160, 0, -55, 65, 0, 0}, {460, 0, -75, 121, 0, 0}, {900, 0, -60, 116, 0, 0}, {1230, 0, 0, 100, 0, 0}
   };
@@ -42,7 +106,6 @@ inline bool sampleMotion(Motion id, float seconds, Pose &pose) {
   static const Key Startle[] = {
     {0, 0, 0, 100, 0, 0}, {120, 0, -72, 49, 0, 0}, {460, 0, -72, 49, 0, 0}, {660, -69, -38, 80, 0, 0}, {930, -69, -38, 80, 0, 0}, {1090, 46, -12, 89, 0, 0}, {1420, 0, 0, 100, 0, 0}
   };
-  struct Clip { const Key *keys; unsigned size; };
   static const Clip clips[] = {
     {Wonder, sizeof(Wonder) / sizeof(Key)},
     {Track, sizeof(Track) / sizeof(Key)},
@@ -58,18 +121,5 @@ inline bool sampleMotion(Motion id, float seconds, Pose &pose) {
     {Startle, sizeof(Startle) / sizeof(Key)},
   };
   if ((unsigned)id >= (unsigned)Motion::Count) return false;
-  const Clip &clip = clips[(unsigned)id];
-  const float ms = seconds * 1000;
-  for (unsigned i = 1; i < clip.size; ++i) {
-    const Key &a = clip.keys[i-1], &b = clip.keys[i];
-    if (ms >= b.ms) continue;
-    float t = (ms - a.ms) / (b.ms - a.ms);
-    t = t*t*(3-2*t);
-    auto blend = [t](int x, int y) { return (x + (y-x)*t)*.01f; };
-    pose.x = blend(a.x,b.x); pose.y = blend(a.y,b.y);
-    pose.scale = blend(a.scale,b.scale);
-    pose.upper = blend(a.upper,b.upper); pose.lower = blend(a.lower,b.lower);
-    return true;
-  }
-  return false;
+  return animation::sample(clips[(unsigned)id],seconds,pose);
 }

@@ -1,6 +1,6 @@
 // Starheart – Firmware V1
 // Auge schaut sich um, folgt der Neigung, Herz beim Antippen,
-// eisblaue Schreckreaktion beim Schütteln, wird müde und schläft ein.
+// wechselnde Reaktionen beim Schütteln, wird müde und schläft ein.
 //
 // Serielle Befehle (VS Code: Stecker-Symbol "Serial Monitor", 115200 Baud):
 //   t = antippen   s = schütteln   z = müde   i = Sensorwerte   r0..r3 = Drehung testen
@@ -11,6 +11,7 @@
 #include "board.h"
 #include "eye_config.h"
 #include "eye.h"
+#include "jolts.h"
 #include "display.h"
 #include "inputs.h"
 
@@ -149,7 +150,7 @@ static void drawChanges(const Eye::Coverage &a, const Eye::Coverage &b) {
   for (int y=0; y<N; ++y)
     for (int x=0; x<N; ++x) {
       uint8_t c=b.cells[y][x];
-      if (!c || a.cells[y][x]!=c || (c!=1 && a.tint!=b.tint)) rows[y] |= 1u<<x;
+      if (!c || a.cells[y][x]!=c) rows[y] |= 1u<<x;
     }
   for (int y=0; y<N; ++y) while (rows[y]) {
     int x=__builtin_ctz(rows[y]), end=x+1;
@@ -282,7 +283,7 @@ static void handleImu(float dt) {
   if (!hasImu) return;
   static bool init = false;
   static float fx, fy, fz, rx, ry, rz;      // fx = schnell geglättet, rx = Ruhelage (langsam)
-  static uint32_t jolts[4] = {0}; static uint8_t ji = 0; static uint32_t lastJolt = 0;
+  static Jolts jolts;
   float ax, ay, az;
   if (!imu::read(ax, ay, az)) return;
 #if IMU_SWAP_XY
@@ -305,12 +306,15 @@ static void handleImu(float dt) {
 
   uint32_t now = millis();
   if (jerk > 0.15f) eye.poke();              // hochgehoben / bewegt: aufwachen
-  if (jerk > 0.9f && now - lastJolt > 90) {  // kräftiger Ruck
-    lastJolt = now; jolts[ji++ & 3] = now;
-    int n = 0; for (uint32_t t : jolts) if (t && now - t < 1200) n++;
-    if (n == 1 && eye.mood() == Mood::AWAKE) eye.react(Motion::Startle);
-    if (n == 2 && eye.mood() == Mood::AWAKE) eye.react(Motion::Anxious);
-    if (n >= 3) { eye.shake(); memset(jolts, 0, sizeof(jolts)); }
+  unsigned n = jolts.update(now, jerk, eye.mood() == Mood::SHAKE);
+  if (n == 3) eye.shake();
+  else if (n && eye.mood() == Mood::AWAKE)
+    eye.react(n == 1 ? Motion::Startle : Motion::Anxious);
+  static bool tilting = false;
+  if (jolts.busy()) {
+    if (tilting) eye.setTilt(false,0,0);
+    tilting = false;
+    return;
   }
 
   // Neigung gegenüber der Ruhelage -> Blick (kehrt nach ein paar Sekunden zur Mitte zurück)
@@ -322,7 +326,6 @@ static void handleImu(float dt) {
     default: lx = -vy; ly = vx; break;
   }
   float m = sqrtf(lx * lx + ly * ly);
-  static bool tilting = false;
   if (m > 0.35f) { if (m > 1) { lx /= m; ly /= m; } eye.setTilt(true, lx, ly); tilting = true; }
   else if (tilting) { eye.setTilt(false, 0, 0); tilting = false; }
 }
@@ -428,7 +431,7 @@ void loop() {
   }
 
   eye.update(dt);
-  if (eye.wantsBuzz()) motor::buzz(eye.mood() == Mood::DIZZY ? 220 : eye.mood() == Mood::SHAKE ? 135 : 70);
+  if (eye.wantsBuzz()) motor::buzz(eye.mood() == Mood::DIZZY ? 220 : eye.mood() == Mood::SHAKE ? 80 : 70);
   motor::update();
 
   if (lastMood == Mood::SLEEP && eye.mood() != Mood::SLEEP) nextFrame = now;

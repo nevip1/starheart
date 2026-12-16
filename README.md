@@ -10,7 +10,7 @@ Komplett offline, kein Konto, keine App.
 |---|---|---|
 | wach | Standard | schaut gelegentlich zur Seite, manchmal auch gleich zur anderen |
 | verliebt | antippen | Herz-Pupille, glückliches Lächeln, kurzes Brummen |
-| aufgeschreckt | schütteln | eisblaue Augen, schnelle Blickwechsel, schläfrige Rückkehr |
+| aufgeschreckt | schütteln | kurzes Zusammenzucken, dann einer von drei Blickverläufen mit der gewählten Augenfarbe |
 | schwindelig | Taste `d` | Spirale dreht sich |
 | sauer | nach dem Schwindel | Lid mit Knick, schaut beleidigt weg (antippen versöhnt) |
 | müde | nach 45 s Ruhe | schwere Lider |
@@ -78,7 +78,7 @@ Im Simulator unter „12 Reaktionen testen“ oder im Serial Monitor per Großbu
 | K | Frösteln | schnell seitlich wischen |
 | L | Erschrecken | ein kräftiger Ruck |
 
-Drei Rucke innerhalb von 1,2 Sekunden starten die knapp vier Sekunden lange Schreckreaktion. Weitere Rucke während der Animation starten sie nicht neu. Die Gesten ersetzen Kamera-, Temperatur- und Geräuscherkennung. Die Bewegungen in `src/motions.h` bestehen aus Zeitpunkten, Blickrichtung, Pupillengröße und Lidpositionen. Die Werte im Simulator stehen in `motions` in derselben Reihenfolge.
+Drei getrennte Rucke mit jeweils weniger als 420 ms Abstand lösen sofort eine der drei Schüttelreaktionen aus. Einzel- und Doppelrucke werden erst nach 420 ms Pause ausgewertet. Während der rund zwei Sekunden langen Reaktion und bis zur anschließenden Beruhigung werden weitere Rucke ignoriert. Die Gesten ersetzen Kamera-, Temperatur- und Geräuscherkennung. Die Bewegungen in `src/motions.h` bestehen aus Zeitpunkten, Blickrichtung, Pupillengröße und Lidpositionen. Die Werte im Simulator stehen in `motions` in derselben Reihenfolge.
 
 ## Probleme beim ersten Bauen
 

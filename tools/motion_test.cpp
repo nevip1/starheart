@@ -1,5 +1,6 @@
 // g++ -std=c++11 -O2 -Isrc -Iinclude tools/motion_test.cpp src/eye.cpp -o /tmp/motions && /tmp/motions
 #include "eye.h"
+#include "jolts.h"
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -31,14 +32,45 @@ int main() {
     }
     assert(moved && eye.mood() == Mood::AWAKE);
   }
-  eye.shake();
-  for (int i=0; i<240; ++i) {
-    if (i==90) eye.shake();
-    eye.update(1.f/60);
-    eye.prepare();
-    if (i<230) assert(eye.mood()==Mood::SHAKE);
+  // Drei Rucke erzeugen nur eine Reaktion. Auch bei Nachschwingen
+  // darf keine neue Sequenz beginnen.
+  Jolts detector;
+  for (int j=0; j<3; ++j) {
+    assert(detector.update(150*j,1.3f,false)==(j==2 ? 3u : 0u));
+    assert(!detector.update(150*j+40,.1f,false));
   }
-  assert(eye.mood()==Mood::AWAKE);
+  assert(!detector.update(510,1.2f,true));
+  assert(!detector.update(600,1.2f,false));
+  assert(!detector.update(870,.1f,false) && !detector.busy());
+  assert(!detector.update(920,1.3f,false));
+  assert(!detector.update(1030,1.3f,false)); // anhaltend, kein neuer Ruck
+  assert(detector.update(1340,.1f,false)==1);
+  assert(!detector.update(1540,1.3f,false));
+  assert(!detector.update(1600,.1f,false));
+  assert(!detector.update(1710,1.3f,false));
+  assert(detector.update(2130,.1f,false)==2);
+
+  uint32_t keys[3];
+  for (int n=0; n<3; ++n) {
+    eye.shake();
+    for (int i=0; i<120; ++i) {
+      if (i==90) eye.shake();
+      eye.update(1.f/60);
+      eye.prepare();
+      if (i<114) assert(eye.mood()==Mood::SHAKE);
+      if (i==40) keys[n]=eye.visualKey();
+      uint16_t row[466];
+      eye.renderRow(226,0,465,row,1);
+      int blue=0;
+      for (uint16_t v:row) {
+        assert((v>>11)<=3 && ((v>>5)&63)<=15 && (v&31)<=22);
+        if ((v&31)>=21) ++blue;
+      }
+      assert(blue>50);
+    }
+    assert(eye.mood()==Mood::AWAKE);
+  }
+  assert(keys[0]!=keys[1] && keys[1]!=keys[2] && keys[0]!=keys[2]);
   for (int i=0; i<56*60; ++i) eye.update(1.f/60);
   assert(eye.mood() == Mood::SLEEP);
   eye.poke();

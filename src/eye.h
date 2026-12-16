@@ -20,7 +20,7 @@ public:
   void react(Motion motion);
   void cancelMotion() { motion_ = Motion::Count; nextAct_ = 6; }
   void dizzy();
-  void shake();                  // geschüttelt -> eisblauer Blickwechsel
+  void shake();                  // geschüttelt -> eine von drei Reaktionen
   void poke();                   // irgendeine Bewegung/Berührung: weckt auf
   void forceSleepy();
   void setTilt(bool active, float x, float y);
@@ -45,7 +45,7 @@ public:
   // Fingerabdrücke einzelner Bildteile (gleich = dieser Teil hat sich nicht verändert):
   uint32_t outlineKey() const;
   static constexpr int TILE = 16, GRID = (466+TILE-1)/TILE;
-  struct Coverage { uint8_t cells[GRID][GRID]; float tint; };
+  struct Coverage { uint8_t cells[GRID][GRID]; };
   bool classify(Coverage &map) const;
   uint32_t shapeKey() const;     // Lider, Stimmung -> ändert sich: alles neu zeichnen
   uint32_t overlayKey() const;   // Blick, Pupille, Herz, Spirale -> nur overlayRect()
@@ -68,7 +68,8 @@ private:
   // animierte Werte
   float gx_ = 0, gy_ = 0, tx_ = 0, ty_ = 0;
   float lid_ = 0, low_ = 0, heart_ = 0, dz_ = 0, mad_ = 0, spin_ = 0, dim_ = 1;
-  float followX_ = 0, followY_ = 0, flex_ = 0, ice_ = 0;
+  float followX_ = 0, followY_ = 0, flex_ = 0;
+  uint8_t shakeIndex_ = 2;
   float glanceIn_ = 1.5f;
   bool looking_ = false, secondLook_ = false, waking_ = false;
   Rect zBounds_ = {0, 0, -1, -1};
