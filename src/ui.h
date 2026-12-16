@@ -17,6 +17,7 @@ void leave();
 bool menu();
 bool action(Action a); // true if menu should close
 bool dirty();
+bool gesture(int x,int y,int endX,int endY);
 void paintMenu();
 bool beginBoot();
 bool builtInBoot();

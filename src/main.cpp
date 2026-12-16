@@ -255,9 +255,7 @@ static void openMenu() {
   disp::setBrightness(CFG.brightness);
   resetFace();
 }
-static void menuAction(ui::Action action) {
-  if (!ui::menu()) return;
-  bool exit=ui::action(action);
+static void applyMenu(bool exit) {
   ui::apply(CFG); eye.configure(CFG);
   disp::setBrightness(CFG.brightness);
   if (exit) {
@@ -265,6 +263,9 @@ static void menuAction(ui::Action action) {
     eye.poke();
     resetFace();
   }
+}
+static void menuAction(ui::Action action) {
+  if(ui::menu()) applyMenu(ui::action(action));
 }
 static void handleButton() {
   static bool raw=false, down=false;
@@ -294,15 +295,15 @@ static void handleTouch() {
       menuDown=false;
       return;
     }
-    if (state==touch::State::Error) menuDown=false;
-    else if (state==touch::State::Down && !menuDown) {
-      menuDown=true;
-      int lx,ly; physToLog(x,y,lx,ly);
-      if (ly>=350) menuAction(ui::Action::Back);
-      else menuAction(lx<233?ui::Action::Next:ui::Action::Select);
-      // The press which closes the menu must not also tap the eyes.
-      if (!ui::menu()) { down=true; wasAsleep=true; dragged=false; sx=x; sy=y; t0=millis(); startY=endY=ly; lastX=lx; travel=0; }
-    } else if (state==touch::State::Up) menuDown=false;
+    static int fromX,fromY,toX,toY;
+    if(state==touch::State::Error) menuDown=false;
+    else if(state==touch::State::Down) {
+      physToLog(x,y,toX,toY);
+      if(!menuDown) { fromX=toX;fromY=toY;menuDown=true; }
+    } else if(menuDown) {
+      menuDown=false;
+      applyMenu(ui::gesture(fromX,fromY,toX,toY));
+    }
     return;
   }
   menuDown=false;
@@ -333,7 +334,7 @@ static void handleTouch() {
     eye.setTilt(false, 0, 0);
     if (wasAsleep) return;
     uint32_t now = millis(), held = now-t0;
-    if (!dragged && held >= 2000) { lastTap=0; openMenu(); }
+    if ((!dragged && held >= 2000) || (startY<66 && endY-startY>105)) { lastTap=0; openMenu(); }
     else if (!dragged && held >= 700) eye.react(Motion::Nuzzle);
     else if (!dragged) {
       if (lastTap && now-lastTap < 380) { eye.react(Motion::Excited); lastTap = 0; }
