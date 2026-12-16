@@ -30,7 +30,7 @@
 // Wie das Board im Stern liegt. 0, 1, 2, 3 = 0°, 90°, 180°, 270° im Uhrzeigersinn.
 // Im Stern zeigt der USB-C-Anschluss nach unten. Wenn das Auge auf dem Kopf
 // steht: Wert ändern (oder per seriellem Befehl r0..r3 live testen).
-#define SCREEN_ROTATION  0
+#define SCREEN_ROTATION  3
 
 // IMU-Achsen auf Bildschirm-Achsen abbilden (nach dem ersten Test anpassen):
 // Neigung nach rechts soll den Blick nach rechts schicken.
