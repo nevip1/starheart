@@ -79,8 +79,16 @@ static void workerTask(void *) {
   }
 }
 static Rect s_prev = {0, 0, -1, -1};
-static void drawFrame() {
+static uint32_t s_lastKey = 0;
+static bool s_force = true;                  // nach Drehung/Aufwachen: sicher neu zeichnen
+static uint32_t s_tRender = 0, s_tPush = 0;  // Zeitmessung (µs, Summe seit letzter Ausgabe)
+// Gibt true zurück, wenn wirklich gezeichnet wurde.
+static bool drawFrame() {
   eye.prepare();
+  uint32_t key = eye.visualKey();
+  if (!s_force && key == s_lastKey) return false;   // nichts bewegt sich: Bild bleibt stehen
+  s_lastKey = key; s_force = false;
+  uint32_t t0 = micros();
   Rect now = toPhys(eye.contentRect());
   Rect r = unite(now, s_prev);              // auch das alte Gebiet überschreiben (Reste löschen)
   s_prev = now;
@@ -89,7 +97,10 @@ static void drawFrame() {
   xSemaphoreGive(s_go);                      // Kern 0: untere Hälfte
   renderRows(r, r.y0, s_split - 1);          // Kern 1: obere Hälfte
   xSemaphoreTake(s_done, portMAX_DELAY);
+  uint32_t t1 = micros();
   disp::push(r.x0, r.y0, r.x1 - r.x0 + 1, r.y1 - r.y0 + 1, fb);
+  s_tRender += t1 - t0; s_tPush += micros() - t1;
+  return true;
 }
 
 // ---------- Eingaben ----------
@@ -172,7 +183,7 @@ static void handleSerial() {
   while (Serial.available()) {
     char c = Serial.read();
     if (last == 'r' && c >= '0' && c <= '3') {
-      rot = c - '0'; disp::fill(0); s_prev = {0, 0, -1, -1};
+      rot = c - '0'; disp::fill(0); s_prev = {0, 0, -1, -1}; s_force = true;
       Serial.printf("Drehung = %d (in board.h als SCREEN_ROTATION eintragen)\n", rot);
     } else if (c == 't') eye.tap();
     else if (c == 's') eye.shake();
@@ -230,7 +241,7 @@ void loop() {
     if (!screenOff && millis() - sleepSince > 10UL * 60 * 1000) { disp::setBrightness(0); disp::sleep(true); screenOff = true; }
   } else {
     sleepSince = 0;
-    if (screenOff) { disp::sleep(false); screenOff = false; curBright = 0; }
+    if (screenOff) { disp::sleep(false); screenOff = false; curBright = 0; s_force = true; }
   }
 
   eye.update(dt);
@@ -248,11 +259,14 @@ void loop() {
   uint32_t frameUs = eye.mood() == Mood::SLEEP ? 100000 : 33333;
   if (fb && now - lastFrame >= frameUs) {
     lastFrame = now;
-    drawFrame();
-    frames++;
+    if (drawFrame()) frames++;
   }
   if (millis() - statT > 5000) {
-    if (statT) Serial.printf("%.1f Bilder/s | %s\n", frames / 5.0f, moodName(eye.mood()));
-    statT = millis(); frames = 0;
+    if (statT) {
+      float n = frames ? frames : 1;
+      Serial.printf("%.1f Bilder/s | zeichnen %.1f ms, senden %.1f ms pro Bild | %s\n",
+                    frames / 5.0f, s_tRender / n / 1000.0f, s_tPush / n / 1000.0f, moodName(eye.mood()));
+    }
+    statT = millis(); frames = 0; s_tRender = s_tPush = 0;
   }
 }

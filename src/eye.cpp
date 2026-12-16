@@ -61,7 +61,52 @@ static float segDist(float px, float py, float ax, float ay, float bx, float by)
   return sqrtf(dx * dx + dy * dy);
 }
 
-Eye::Eye(const EyeConfig &cfg) : c_(cfg) { nextBlink_ = c_.blinkEvery_s; }
+Eye::Eye(const EyeConfig &cfg) : c_(cfg) {
+  nextBlink_ = c_.blinkEvery_s;
+  prepare();
+  buildSpans();
+}
+
+// Lage eines Pixels zur (leicht gekippten) Augen-Ellipse: < 1 = drin
+float Eye::e2At(int x, int y) const {
+  const Pre &p = p_;
+  float side = x < 233 ? -1.f : 1.f;
+  float px = x + .5f - side * (p.rx + 6), py = y + .5f;
+  float dx = px - p.ox, dy = py - p.oy;
+  float ex = (.9553365f * dx + side * .2955202f * dy) * p.irx;
+  float ey = (.9553365f * dy - side * .2955202f * dx) * p.iry;
+  return ex * ex + ey * ey;
+}
+
+// Einmal beim Start: pro Zeile ausrechnen, wo die Augen anfangen und aufhören.
+// Danach muss shade() für die meisten Pixel gar nicht mehr rechnen.
+void Eye::buildSpans() {
+  for (int y = 0; y < 466; y++)
+    for (int s = 0; s < 2; s++) {
+      Span sp = {32767, -1, 32767, -1};
+      for (int x = s ? 233 : 0; x < (s ? 466 : 233); x++) {
+        float e2 = e2At(x, y);
+        if (e2 < p_.eOut2) { if (x < sp.o0) sp.o0 = x; sp.o1 = x; }
+        if (e2 <= p_.eIn2) { if (x < sp.i0) sp.i0 = x; sp.i1 = x; }
+      }
+      spans_[y][s] = sp;
+    }
+}
+
+static inline uint32_t hmix(uint32_t h, float v, float q) {
+  int32_t i = (int32_t)lrintf(v * q);
+  return (h ^ (uint32_t)i) * 16777619u;
+}
+uint32_t Eye::visualKey() const {
+  uint32_t h = 2166136261u;
+  h = hmix(h, gx_, 128); h = hmix(h, gy_, 128);
+  h = hmix(h, lid_, 512); h = hmix(h, low_, 512); h = hmix(h, heart_, 512);
+  h = hmix(h, dz_, 512); h = hmix(h, mad_, 512); h = hmix(h, (float)st_, 1);
+  if (dz_ > .05f) h = hmix(h, spin_, 128);
+  if (heart_ > .02f) h = hmix(h, sinf(stT_ * 12), 128);
+  for (auto &z : zs_) if (z.on) h = hmix(h, z.t, 128);
+  return h;
+}
 
 void Eye::setMood(Mood m) { st_ = m; stT_ = 0; }
 void Eye::poke() { idle_ = 0; if (st_ == Mood::SLEEP || st_ == Mood::SLEEPY) setMood(Mood::AWAKE); }
@@ -153,6 +198,20 @@ void Eye::prepare() {
   p.lineOn = lid_ > .92f; p.lineA = (lid_ - .92f) / .08f;
 
   from565(c_.colWhite, p.white); from565(c_.colIris, p.iris); from565(c_.colHeart, p.heartC);
+
+  // Lidkanten hängen nur von der Spalte ab -> einmal pro Bild statt pro Pixel
+  for (int x = 0; x < 466; x++) {
+    float side = x < 233 ? -1.f : 1.f;
+    float px = x + .5f - side * (p.rx + 6), dx = px - p.ox;
+    float t = px * (1.0f / 466.0f), bez = 2 * t * (1 - t);
+    float yl = p.lidY0 + bez * (p.lidYc - p.lidY0);
+    if (p.madDip > 0) { float f = (.5f - .5f * side * dx / p.rx); if (f > 0) yl += p.madDip * f; }
+    ylid_[x] = yl;
+    ylow_[x] = p.lowY0 + bez * (p.lowYc - p.lowY0);
+  }
+  for (int i = 0; i < 16; i++) irisD_[i] = to565(p.iris, i & 3, i >> 2);
+  zAny_ = false;
+  for (auto &z : zs_) zAny_ |= z.on;
 }
 
 Rect Eye::contentRect() const {
@@ -182,23 +241,33 @@ uint16_t Eye::shade(int x, int y) const {
   float px = x + .5f - side*(p.rx+6), py = y + .5f;
   float col[3] = {0, 0, 0};
   float dx = px - p.ox, dy = py - p.oy;
-  float ex = (.9553365f*dx + side*.2955202f*dy) * p.irx;
-  float ey = (.9553365f*dy - side*.2955202f*dx) * p.iry;
-  float e2 = ex*ex + ey*ey;
+  const bool extras = p.lineOn || zAny_;   // Schlaf-Linie oder Zs: dann keine Abkürzungen
+  const Span &sp = spans_[y][x >= 233];
   float eyeCov;
-  if (e2 >= p.eOut2) eyeCov = 0;
-  else if (e2 <= p.eIn2) eyeCov = 1;
+  if (x < sp.o0 || x > sp.o1) {
+    if (!extras) return 0;                 // schnell: außerhalb der Augen ist alles schwarz
+    eyeCov = 0;
+  } else if (x >= sp.i0 && x <= sp.i1) eyeCov = 1;
   else {
+    float ex = (.9553365f*dx + side*.2955202f*dy) * p.irx;
+    float ey = (.9553365f*dy - side*.2955202f*dx) * p.iry;
+    float e2 = ex*ex + ey*ey;
     float e = sqrtf(e2), gxx = ex * p.irx, gyy = ey * p.iry;
     float grad = sqrtf(gxx * gxx + gyy * gyy) / e;
     eyeCov = clamp01(.5f - (e - 1) / grad);
   }
 
   if (eyeCov > 0) {
-    for (int i=0; i<3; ++i) col[i] = p.iris[i];
     float idx = px - p.ix + side*.29f*p.rx, idy = py - p.iy;
     float d2 = idx*idx + idy*idy;
     float bound = p.heartOn ? 2*p.hk : fmaxf(p.R+7,p.pr+1);
+    if (!extras) {
+      float yl = ylid_[x];
+      if (py <= yl - .5f) return 0;          // schnell: komplett unterm Oberlid
+      if (eyeCov == 1 && d2 >= bound * bound && py >= yl + .5f && (!p.lowOn || py <= ylow_[x] - .5f))
+        return irisD_[(y & 3) * 4 + (x & 3)];  // schnell: reine Irisfläche
+    }
+    for (int i=0; i<3; ++i) col[i] = p.iris[i];
     if (d2 < bound*bound) {
       float d = sqrtf(d2);
       // Spirale (schwindelig)
@@ -218,12 +287,8 @@ uint16_t Eye::shade(int x, int y) const {
       }
     }
     // Oberlid (bei "sauer" mit Knick in der Mitte)
-    float t = px * (1.0f / 466.0f), bez = 2 * t * (1 - t);
-    float yl = p.lidY0 + bez * (p.lidYc - p.lidY0);
-    if (p.madDip > 0) { float f = (.5f - .5f*side*dx/p.rx); if (f > 0) yl += p.madDip * f; }
-    float lc = clamp01(yl - py + .5f);
-    // Unterlid (glückliches Lächeln)
-    if (p.lowOn) { float yb = p.lowY0 + bez * (p.lowYc - p.lowY0); lc = fmaxf(lc, clamp01(py - yb + .5f)); }
+    float lc = clamp01(ylid_[x] - py + .5f);
+    if (p.lowOn) lc = fmaxf(lc, clamp01(py - ylow_[x] + .5f));   // Unterlid (Lächeln)
     float keep = (1 - lc) * eyeCov;
     col[0] *= keep; col[1] *= keep; col[2] *= keep;
   }

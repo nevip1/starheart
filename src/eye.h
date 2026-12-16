@@ -33,6 +33,8 @@ public:
   uint16_t shade(int x, int y) const;
   // Pro Frame einmal aufrufen, bevor shade() benutzt wird
   void prepare();
+  // Fingerabdruck des Bildes: gleich = nichts hat sich bewegt, Neuzeichnen unnötig
+  uint32_t visualKey() const;
 
 private:
   void setMood(Mood m);
@@ -57,4 +59,13 @@ private:
     float spin;
     float white[3], iris[3], irisL[3], heartC[3];
   } p_;
+
+  // --- Beschleunigung (alles einmalig bzw. pro Bild vorberechnet) ---
+  float e2At(int x, int y) const;          // Lage eines Pixels relativ zur Augen-Ellipse
+  void buildSpans();
+  struct Span { int16_t o0, o1, i0, i1; };  // pro Zeile: außen = Rand, innen = sicher im Auge
+  Span spans_[466][2];
+  float ylid_[466], ylow_[466];             // Ober-/Unterlid-Höhe pro Spalte
+  uint16_t irisD_[16];                      // Irisfarbe fertig gedithert (4x4)
+  bool zAny_ = false;
 };
