@@ -123,6 +123,9 @@ uint32_t Eye::visualKey() const {
 
 void Eye::setMood(Mood m) {
   st_ = m; stT_ = 0;
+  dream_=rest::Dream{};dreamT_=5;
+  if(m==Mood::SLEEPY) sleepStyle_=(sleepStyle_+1+unsigned(rnd()*3))%4;
+  if(m==Mood::SLEEP){nextDream_=50+20*rnd();nextZ_=.7f;}
   motion_ = Motion::Count; nextAct_ = 6;
   waking_ = looking_ = secondLook_ = false;
   glanceIn_ = 1.5f;
@@ -142,7 +145,7 @@ void Eye::stroke(float pixels) {
   poke();
   if(st_!=Mood::AWAKE)setMood(Mood::AWAKE);
   cancelMotion();
-  float amount=fminf(32,pixels)/810.f;
+  float amount=fminf(32,pixels)/1560.f;
   petTarget_=clamp01(petTarget_+amount*(.91f+.40f*personality.trust));
   personality.trust=clamp01(personality.trust+.14f*amount);
   personality.irritation=clamp01(personality.irritation-.8f*amount);
@@ -217,6 +220,14 @@ void Eye::dizzy() {
   if (st_ == Mood::DIZZY) { stT_ = 0; return; }  // weiter schwindelig
   setMood(Mood::DIZZY); buzz_ = true;
 }
+void Eye::dreamNow() {
+  if(st_!=Mood::SLEEP || dreaming())return;
+  dreamStyle_=(dreamStyle_+1+unsigned(rnd()*5))%6;
+  dreamSide_=rnd()<.5f?-1.f:1.f;
+  dreamT_=0;nextDream_=50+20*rnd();
+  for(auto &z:zs_)z.on=false;
+  nextZ_=5.2f;
+}
 void Eye::forceSleepy() { idle_ = (float)c_.sleepAfter_s; setMood(Mood::SLEEPY); }
 void Eye::setTilt(bool active, float x, float y) { tiltOn_ = active; tiltX_ = x; tiltY_ = y; }
 
@@ -236,15 +247,28 @@ void Eye::update(float dt) {
   petGrace_=fmaxf(0,petGrace_-dt);
   if(st_!=Mood::AWAKE){petGrace_=0;petTarget_=0;}
   if(!petGrace_)petTarget_=fmaxf(0,petTarget_-.65f*dt);
-  petLevel_=easeSnap(petLevel_,petTarget_,8,dt);
-  float q=clamp01((petLevel_-.18f)/.66f);
+  petLevel_=easeSnap(petLevel_,petTarget_,5,dt);
+  float weight=st_==Mood::AWAKE&&tiltOn_?rest::curve(petLevel_/.36f):0;
+  leanX_=easeSnap(leanX_,weight*tiltX_*23,9,dt,.04f);
+  leanY_=easeSnap(leanY_,weight*tiltY_*30,9,dt,.04f);
+  float q=clamp01((petLevel_-.12f)/.8f);
   close_=q*q*(3-2*q);
   if(petLevel_>0)petPhase_+=dt*(4.4f+1.8f*petLevel_);
   else petPhase_=0;
-  bob_=close_*(4*sinf(petPhase_)+1.2f*sinf(3*petPhase_));
-  idle_ += dt;
+  bob_=close_*(2.7f*sinf(petPhase_)+.6f*sinf(3*petPhase_));
+  // Refresh from valid inverted samples. Losing the sensor also releases the pose.
+  hangSignal_=fmaxf(0,hangSignal_-dt);
+  if(hangSignal_>0){
+    idle_=0;
+    hangTime_=fminf(10,hangTime_+dt);
+    woozy_=rest::curve((hangTime_-1.8f)/6.f);
+  }else{
+    hangTime_=0;
+    woozy_=fmaxf(0,woozy_-dt*.32f);
+    idle_+=dt;
+  }
   if (st_ == Mood::AWAKE && idle_ > c_.sleepAfter_s) setMood(Mood::SLEEPY);
-  if (st_ == Mood::SLEEPY && stT_ > 8) setMood(Mood::SLEEP);
+  if (st_ == Mood::SLEEPY && stT_ >= 8) setMood(Mood::SLEEP);
   if (st_ == Mood::LOVE && stT_ > 2.4f) setMood(Mood::AWAKE);
   if (st_ == Mood::DIZZY && stT_ > 2.8f) { setMood(Mood::MAD); madSide_ = rnd() < .5f ? -1.f : 1.f; }
   Pose pose;
@@ -270,6 +294,7 @@ void Eye::update(float dt) {
     pose={mix(startPose_.x,pose.x),mix(startPose_.y,pose.y),mix(startPose_.scale,pose.scale),
           mix(startPose_.upper,pose.upper),mix(startPose_.lower,pose.lower)};
   }
+  if(st_==Mood::SLEEPY){pose=rest::settle(sleepStyle_,stT_);active=true;}
   if(st_==Mood::AWAKE&&petLevel_>0) {
     pose.lower=fmaxf(pose.lower,.38f*petLevel_);
     pose.scale+=.11f*petLevel_;
@@ -292,6 +317,9 @@ void Eye::update(float dt) {
     float strength = clamp01(1 - stT_ / 2.8f);
     tx_ = strength * cosf(spin_);
     ty_ = .9f * strength * sinf(spin_);
+  } else if(st_==Mood::AWAKE&&woozy_>0&&!active){
+    tx_=.96f*woozy_*cosf(spin_);
+    ty_=.82f*woozy_*sinf(spin_)-(hangSignal_>0?1-woozy_:0);
   } else if (active) {
     tx_ = pose.x; ty_ = pose.y;
   } else if (tiltOn_ && st_ != Mood::SLEEP && st_ != Mood::MAD) {
@@ -371,22 +399,31 @@ void Eye::update(float dt) {
     squash_=easeSnap(squash_,0,21,dt);
     lagX_=easeSnap(lagX_,0,21,dt);
     lagY_=easeSnap(lagY_,0,21,dt);
-    driftX_ = easeSnap(driftX_,0,15,dt);
-    driftY_ = easeSnap(driftY_,0,15,dt);
+    float sway=st_==Mood::AWAKE?woozy_:0;
+    driftX_ = easeSnap(driftX_,sway*13*sinf(spin_),15,dt);
+    driftY_ = easeSnap(driftY_,sway*(8*cosf(spin_)-12),15,dt);
     zoom_ = easeSnap(zoom_,1,12,dt);
   }
   heart_ = easeSnap(heart_, st_ == Mood::LOVE ? 1 : 0, 12, dt);
-  dz_ = easeSnap(dz_, st_ == Mood::DIZZY ? 1 : 0, 8, dt);
+  dz_ = easeSnap(dz_, st_ == Mood::DIZZY ? 1 : st_==Mood::AWAKE ? woozy_ : 0, 8, dt);
   if (st_ == Mood::DIZZY || dz_ > .05f) {
-    float coast = st_ == Mood::DIZZY ? clamp01(1 - stT_ / 2.8f) : 0;
+    float coast = st_ == Mood::DIZZY ? clamp01(1 - stT_ / 2.8f) : .74f*woozy_;
     spin_ = fmodf(spin_ + dt * (2 + 13 * coast * coast), 2 * PI_F);
   }
   mad_ = easeSnap(mad_, st_ == Mood::MAD ? 1 : 0, 10, dt);
   dim_ = st_ == Mood::SLEEP ? ease(dim_, .25f, 1.5f, dt) : easeSnap(dim_, 1, 18, dt);
 
+  // A dream never resets the sleep timer or changes panel brightness.
+  if(st_==Mood::SLEEP) {
+    if((nextDream_-=dt)<=0)dreamNow();
+    if(dreamT_<4.8f) {
+      dreamT_+=dt;
+      dream_.sample(dreamStyle_,dreamT_,dreamSide_);
+    }
+  }
   // Schlaf-Zs
-  if (st_ == Mood::SLEEP && rnd() < dt * .9f)
-    for (auto &z : zs_) if (!z.on) { z = {300, 140, 0, 16 + rnd() * 12, true}; break; }
+  if (st_ == Mood::SLEEP && (nextZ_-=dt)<=0)
+    for (auto &z : zs_) if (!z.on) { nextZ_=1.4f+rnd()*2.2f; z = {300, 140, 0, 16 + rnd() * 12, true}; break; }
   for (auto &z : zs_) if (z.on && (z.t += dt) >= 3.2f) z.on = false;
 }
 
@@ -394,10 +431,10 @@ void Eye::prepare() {
   Pre &p = p_;
   p.rx = c_.eyeRadiusX * (1-.32f*flex_) * zoom_ * (1+.045f*squash_);
   p.ry = c_.eyeRadiusY * (1+flex_) * zoom_ * (1-.43f*squash_);
-  p.ox = CX + 11*followX_ + driftX_;
-  p.oy = CX - 7 + 10*followY_ + driftY_ + bob_;
+  p.ox = CX + 11*followX_ + driftX_ + leanX_;
+  p.oy = CX - 7 + 10*followY_ + driftY_ + bob_ + leanY_;
   // Die äußere Ellipse muss auch bei diagonalen Ausschlägen in den Kreis passen.
-  if (zoom_ < 1 || driftX_ || driftY_) {
+  if (zoom_ < 1 || driftX_ || driftY_ || leanX_ || leanY_) {
     float limit = 230-fmaxf(p.rx,p.ry);
     float dy = p.oy-CX;
     if (squash_!=0) {
@@ -449,10 +486,9 @@ void Eye::prepare() {
     if(close_>0) {
       // Both lids meet on a smiling arc with rounded ends. Each side
       // lifts slightly in response to the direction of the stroke.
-      float u=dx/(.70f*p.rx);
-      float arch=p.oy-13+39*fminf(1,u*u)-side*gx_*8;
-      float end=fmaxf(0,fabsf(dx)-.70f*p.rx);
-      float half=end<=8?sqrtf(64-end*end):8-end;
+      float u=dx/(.86f*p.rx);
+      float arch=p.oy-4+15*fminf(1,u*u)-side*gx_*4;
+      float half=fabsf(u)<1?15*sqrtf(1-u*u):-(fabsf(u)-1)*p.rx;
       ylid_[x]+=close_*(arch-half-ylid_[x]);
       ylow_[x]+=close_*(arch+half-ylow_[x]);
     }
@@ -604,6 +640,11 @@ bool Eye::classify(Coverage &map) const {
 uint32_t Eye::outlineKey() const {
   uint32_t h = hmix(2166136261u,followX_,16777216);
   h = hmix(h,followY_,16777216);
+  h=hmix(h,leanX_,4096);h=hmix(h,leanY_,4096);
+  if(st_==Mood::SLEEP) {
+    h=hmix(h,dream_.shift,512);h=hmix(h,dream_.stretch,512);
+    for(int e=0;e<2;++e){h=hmix(h,dream_.lift[e],512);h=hmix(h,dream_.bend[e],512);}
+  }
   h=hmix(h,close_,65536);h=hmix(h,bob_,4096);
   if(close_>0)h=hmix(h,gx_,8192);
   h = hmix(h,driftX_,65536);
@@ -709,7 +750,7 @@ float Eye::pupilEdgeScale(float fy2) const {
 void Eye::renderRow(int y, int x0, int x1, uint16_t *out, int step) const {
   const Pre &p = p_;
   // Die geschlossene Lidlinie liegt nur zwischen oy+12 und oy+36 (Radius 5).
-  bool lineRow = p.lineOn && y >= p.oy + 6 && y <= p.oy + 42;
+  bool lineRow = p.lineOn && y >= p.oy - 32 && y <= p.oy + 64;
   bool zRow = zAny_ && y >= zBounds_.y0 && y <= zBounds_.y1 &&
               x1 >= zBounds_.x0 && x0 <= zBounds_.x1;
   if (!sprites_ || lineRow || zRow) {
@@ -905,14 +946,18 @@ uint16_t Eye::shade(int x, int y) const {
 
   // --- geschlossenes Auge: geschwungene Linie ---
   if (p.lineOn) {
-    float x0 = p.ox - .75f * p.rx, x1 = p.ox + .75f * p.rx, w = x1 - x0;
+    int index=side>0;
+    float center=p.ox+dream_.shift;
+    float radius=.75f*p.rx+dream_.stretch;
+    float base=p.oy+12+dream_.lift[index], arc=24+dream_.bend[index];
+    float x0=center-radius,x1=center+radius,w=x1-x0;
     float tt = (px - x0) / w, dist;
     if (tt >= 0 && tt <= 1) {
-      float yc = p.oy + 12 + 2 * tt * (1 - tt) * 48;
-      float slope = 2 * (1 - 2 * tt) * 48 / w;
+      float yc = base + 4*tt*(1-tt)*arc;
+      float slope = 4*(1-2*tt)*arc/w;
       dist = fabsf(py - yc) / sqrtf(1 + slope * slope);
     } else {
-      float ex2 = tt < 0 ? x0 : x1, ey2 = p.oy + 12;
+      float ex2 = tt < 0 ? x0 : x1, ey2 = base;
       dist = sqrtf((px - ex2) * (px - ex2) + (py - ey2) * (py - ey2));
     }
     mix3(col, p.iris, clamp01(5.5f - dist) * p.lineA);

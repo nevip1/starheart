@@ -56,23 +56,23 @@ struct Orientation {
   bool ready=false,flipped=false;
   bool sample(float x,float y,float z,float dt,float motion) {
     float xy=sqrtf(x*x+y*y),g2=xy*xy+z*z;
-    bool valid=g2>.64f&&g2<1.44f&&motion<.25f;
+    bool valid=g2>.64f&&g2<1.44f&&motion<.34f;
     if(!ready) {
-      if(!valid||xy<.74f){stable=0;return false;}
+      if(!valid||xy<.57f){stable=0;return false;}
       if(!stable || (ux*x+uy*y)<.94f*xy) {
         ux=x/xy;uy=y/xy;stable=0;
       }
       stable+=dt;
-      ready=stable>=.35f;
+      ready=stable>=.25f;
       return false;
     }
     float dot=ux*x+uy*y;
-    bool upside=valid&&xy>.62f&&dot<-.81f*xy;
+    bool upside=valid&&xy>.46f&&dot<-.72f*xy;
     if(upside)opposite+=dt;
     else opposite=fmaxf(0,opposite-2*dt);
     back=valid&&(xy<.4f||dot>-.3f*xy)?back+dt:0;
     if(back>.28f){flipped=false;opposite=0;}
-    if(!flipped&&opposite>=.4f){flipped=true;return true;}
+    if(!flipped&&opposite>=.28f){flipped=true;return true;}
     return false;
   }
 };

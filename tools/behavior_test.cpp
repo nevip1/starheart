@@ -1,3 +1,4 @@
+#include "jolts.h"
 #include "handling.h"
 #include "hold_ring.h"
 #include <vector>
@@ -39,6 +40,11 @@ int main(){
       assert(!o.flipped);
     }
   }
+  Orientation tilted;
+  for(int i=0;i<20;i++)tilted.sample(.6f,0,.8f,.02f,0);
+  assert(tilted.ready);
+  for(int i=0;i<20;i++)tilted.sample(-.5f,.2f,.84f,.02f,.27f);
+  assert(tilted.flipped);
   HoldRing ring;
   assert(!ring.progress(239)&&ring.progress(1999)<96&&ring.progress(2000)==96);
   std::vector<uint16_t> partial(466*466),full(466*466);
@@ -65,9 +71,9 @@ int main(){
   for(int i=0;i<180;++i){pet.stroke(1);pet.update(1.f/60);}
   assert(pet.comfort()==0);
   float initial=pet.personality.trust;
-  for(int i=0;i<120;++i) {
+  for(int i=0;i<220;++i) {
     pet.stroke(9);pet.update(1.f/60);
-    if(i==32)assert(pet.comfort()>.2f&&pet.comfort()<.5f);
+    if(i==32)assert(pet.comfort()>.09f&&pet.comfort()<.5f);
   }
   assert(pet.comfort()>.95f&&pet.personality.trust>initial);
   pet.finishPet();
@@ -79,8 +85,34 @@ int main(){
     pet.renderRow(y,0,465,pixels,1);
     for(auto pixel:pixels)if(pixel)++visible;
   }
-  assert(visible>3000&&visible<8000);
+  assert(visible>3000&&visible<9900);
   for(int i=0;i<180;++i)pet.update(1.f/60);
   assert(pet.comfort()<.01f);
+  Jolts j;
+  for(unsigned t=0;t<3000;t+=20){
+    float x=t%300==0?1.2f:0;
+    assert(!j.update(t,x,false,x,0,0,true));
+  }
+  for(unsigned pass=0;pass<5;++pass){
+    unsigned t=4000+pass*2000;
+    assert(!j.update(t,1.1f,false,1.1f,0,0,true));
+    assert(!j.update(t+80,1.1f,false,-1.1f,0,0,true));
+    assert(j.update(t+160,1.1f,false,1.1f,0,0,true)==3);
+    j.update(t+250,.1f,true);
+  }
+  Eye nap(EyeConfig{});
+  unsigned style=9, dream=9;
+  for(int n=0;n<8;n++){
+    nap.forceSleepy();
+    assert(nap.sleepStyle()!=style); style=nap.sleepStyle();
+    for(int k=0;k<410;k++)nap.update(.02f);
+    assert(nap.mood()==Mood::SLEEP);
+    for(int k=0;k<2450;k++){nap.update(.02f);assert(!nap.dreaming());}
+    for(int k=0;k<1100&&!nap.dreaming();k++)nap.update(.02f);
+    assert(nap.dreaming()&&nap.dreamStyle()!=dream&&nap.brightness()<.3f);
+    dream=nap.dreamStyle();
+    nap.poke();nap.prepare();
+    assert(!nap.dreaming()&&nap.mood()==Mood::AWAKE&&nap.zRect().empty());
+  }
   puts("Behavior tests OK");
 }

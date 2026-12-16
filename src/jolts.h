@@ -15,7 +15,7 @@ public:
   unsigned hits() const { return count; }
 
   unsigned update(uint32_t now, float jerk, bool playing,
-                  float x=0, float y=0, float z=0) {
+                  float x=0, float y=0, float z=0, bool walking=false) {
     if (playing) {
       count = 0;
       locked = true;
@@ -30,13 +30,15 @@ public:
       high = locked = false;
     }
     unsigned result = 0;
-    if (count && now-last >= 420) {
-      result = count;
+    if (count && now-last >= (walking ? 225u : 420u)) {
+      result = walking ? 0 : count;
       count = 0;
     }
     if (jerk < .55f) high = false;
-    const bool reversed = high && (x*vx+y*vy+z*vz < -.35f*jerk);
-    if (jerk > .9f && (!high || reversed) && (!count || now-last >= 90)) {
+    const bool reversed = x*vx+y*vy+z*vz < -.35f*jerk;
+    // During sustained motion require two fast reversals, even across quiet samples.
+    if (walking && count && !reversed) return 0;
+    if (jerk > (walking ? .9f : .78f) && (!high || reversed) && (!count || now-last >= (reversed ? 65u : 90u))) {
       if (!count || jerk>peak) peak=jerk;
       vx=x/jerk; vy=y/jerk; vz=z/jerk;
       high = true;

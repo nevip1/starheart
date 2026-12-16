@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include "eye_config.h"
 #include "personality.h"
+#include "sleep_motion.h"
 
 enum class Mood : uint8_t { AWAKE, LOVE, SHAKE, DIZZY, MAD, SLEEPY, SLEEP };
 const char *moodName(Mood m);
@@ -26,10 +27,16 @@ public:
   void react(Motion motion);
   void cancelMotion() { motion_ = Motion::Count; nextAct_ = 6; }
   void dizzy();
+  void hanging(){hangSignal_=.16f;}
+  float woozy() const {return woozy_;}
   void shake(float strength=.45f);                  // geschüttelt -> eine von drei Reaktionen
   void poke();                   // irgendeine Bewegung/Berührung: weckt auf
   void driveShake(float strength);
   void forceSleepy();
+  void dreamNow();
+  bool dreaming() const { return st_==Mood::SLEEP && dreamT_<4.8f; }
+  unsigned dreamStyle() const {return dreamStyle_;}
+  unsigned sleepStyle() const {return sleepStyle_;}
   void setTilt(bool active, float x, float y);
 
   void update(float dt);
@@ -70,6 +77,10 @@ private:
   void setMood(Mood m);
   float petTarget_=0, petLevel_=0, tempo_=1, mirror_=1, protect_=0;
   float petGrace_=0, petPhase_=0, close_=0, bob_=0;
+  float leanX_=0,leanY_=0;
+  rest::Dream dream_;
+  unsigned sleepStyle_=3,dreamStyle_=5;
+  float dreamT_=5,nextDream_=60,dreamSide_=1,nextZ_=0;
   Pose startPose_;
   Motion motion_ = Motion::Count;
   float elapsed_ = 0, nextAct_ = 6, scale_ = 1;
@@ -78,6 +89,7 @@ private:
   float stT_ = 0, idle_ = 0;
   // animierte Werte
   float gx_ = 0, gy_ = 0, tx_ = 0, ty_ = 0;
+  float hangSignal_=0,hangTime_=0,woozy_=0;
   float lid_ = 0, low_ = 0, heart_ = 0, dz_ = 0, mad_ = 0, spin_ = 0, dim_ = 1;
   float followX_ = 0, followY_ = 0, flex_ = 0;
   float squash_=0, lagX_=0, lagY_=0;

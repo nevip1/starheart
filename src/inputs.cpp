@@ -1,3 +1,4 @@
+#include "motion_health.h"
 // inputs.cpp – Touch, IMU und Motor
 // Touch und IMU teilen sich den I2C-Bus (SDA 47, SCL 48). Initialisierung in sensors::begin().
 #include "inputs.h"
@@ -30,6 +31,7 @@ struct Device {
   uint8_t streak;
 };
 static Device panel = {I2C_TOUCH,"Touch",false,0,0,0,0};
+static unsigned frozen=0;
 static Device motion = {I2C_IMU,"IMU",false,0,0,0,0};
 static bool bus = false;
 static uint32_t resetAt, lastTouchAttempt;
@@ -92,6 +94,7 @@ void begin() {
 }
 bool ready(uint8_t addr) { return addr==I2C_TOUCH ? panel.online : motion.online; }
 void report() {
+  Serial.printf("IMU frozen samples recovered or pending: %u\n",frozen);
   for (Device *d : {&panel,&motion})
     Serial.printf("I2C %s 0x%02X %s | Reads %u | Errors %u\n",d->name,d->addr,
                   d->online?"OK":"OFFLINE",(unsigned)d->reads,(unsigned)d->errors);
@@ -131,9 +134,12 @@ State read(int16_t &x, int16_t &y) {
 }
 
 namespace imu {
+static MotionHealth health;
 bool begin() {
   uint8_t who=0;
   if (!i2cRead(I2C_IMU,0,&who,1) || who!=0x05) return false;
+  health=MotionHealth{};
+  if(!i2cWrite(I2C_IMU,0x08,0))return false;
   return i2cWrite(I2C_IMU,0x02,0x40) && // Register automatisch weiterzählen
          i2cWrite(I2C_IMU,0x03,0x16) && // ±4 g
          i2cWrite(I2C_IMU,0x08,0x01);
@@ -145,11 +151,15 @@ bool read(float &ax, float &ay, float &az) {
     sensors::failed(sensors::motion);
     return false;
   }
+  int16_t x=(int16_t)(b[0]|(b[1]<<8)),y=(int16_t)(b[2]|(b[3]<<8)),z=(int16_t)(b[4]|(b[5]<<8));
+  if(!health.fresh(millis(),x,y,z)){
+    ++sensors::frozen;
+    sensors::failed(sensors::motion);
+    return false;
+  }
   sensors::success(sensors::motion);
   const float k=1.f/8192.f;
-  ax=(int16_t)(b[0]|(b[1]<<8))*k;
-  ay=(int16_t)(b[2]|(b[3]<<8))*k;
-  az=(int16_t)(b[4]|(b[5]<<8))*k;
+  ax=x*k;ay=y*k;az=z*k;
   return true;
 }
 }

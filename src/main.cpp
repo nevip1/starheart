@@ -6,6 +6,7 @@
 //   t = antippen   s = schütteln   z = müde   i = Sensorwerte   r0..r3 = Drehung testen
 #include <Arduino.h>
 #include <Wire.h>
+#include <Preferences.h>
 #include <esp_heap_caps.h>
 #include <esp_random.h>
 #include "board.h"
@@ -13,9 +14,38 @@
 #include "eye.h"
 #include "jolts.h"
 #include "handling.h"
+#include "motion_health.h"
 #include "hold_ring.h"
 static HoldRing ring;
 static Orientation orientation;
+static bool saveUpright=false;
+static float handed=0;
+static void loadUpright(){
+  Preferences prefs;
+  if(!prefs.begin("starheart",true))return;
+  float axis[3]={};
+  size_t bytes=prefs.getBytesLength("upright");
+  if(bytes==sizeof(axis)||bytes==2*sizeof(float))
+    prefs.getBytes("upright",axis,bytes);
+  prefs.end();
+  float norm=axis[0]*axis[0]+axis[1]*axis[1];
+  if(norm>.99f&&norm<1.01f){
+    if(fabsf(axis[2])==1)handed=axis[2];
+    orientation.ux=axis[0];orientation.uy=axis[1];orientation.ready=true;
+  }
+}
+static bool storeUpright(){
+  saveUpright=false;
+  float axis[]={orientation.ux,orientation.uy,handed};
+  Preferences prefs;
+  bool saved=false;
+  if(prefs.begin("starheart",false)){
+    saved=prefs.putBytes("upright",axis,sizeof(axis))==sizeof(axis);
+    prefs.end();
+  }
+  Serial.println(saved?"Upright saved":"Upright valid for this session only");
+  return saved;
+}
 #include "display.h"
 #include "inputs.h"
 #include "ui.h"
@@ -380,18 +410,7 @@ static Jolts jolts;
 static Handling handling;
 static unsigned shakeCount = 0;
 static float maxJerk = 0;
-static void handleImu(float dt) {
-  static bool init = false;
-  static float fx, fy, fz, rx, ry, rz;      // fx = schnell geglättet, rx = Ruhelage (langsam)
-  float ax, ay, az;
-  static bool tilting = false;
-  if (touching || !imu::read(ax, ay, az)) {
-    handling=Handling{};
-    if (tilting && !touching) eye.setTilt(false,0,0);
-    tilting = init = false;
-    jolts = Jolts{};
-    return;
-  }
+static void mapAxes(float &ax,float &ay){
 #if IMU_SWAP_XY
   { float t = ax; ax = ay; ay = t; }
 #endif
@@ -401,6 +420,22 @@ static void handleImu(float dt) {
 #if IMU_FLIP_Y
   ay = -ay;
 #endif
+}
+static void handleImu(float dt) {
+  static WakeMotion wake;
+  static bool init = false;
+  static float fx, fy, fz, rx, ry, rz;      // fx = schnell geglättet, rx = Ruhelage (langsam)
+  float ax, ay, az;
+  static bool tilting = false;
+  if (touching || !imu::read(ax, ay, az)) {
+    handling=Handling{};
+    if (tilting && !touching) eye.setTilt(false,0,0);
+    wake=WakeMotion{};
+    tilting = init = false;
+    jolts = Jolts{};
+    return;
+  }
+  mapAxes(ax,ay);
   g_ax = ax; g_ay = ay; g_az = az;
   if (!init) { fx = rx = ax; fy = ry = ay; fz = rz = az; init = true; }
 
@@ -411,22 +446,24 @@ static void handleImu(float dt) {
   rx += (fx - rx) * kr; ry += (fy - ry) * kr; rz += (fz - rz) * kr;
 
   uint32_t now = millis();
+  if(eye.mood()==Mood::SLEEP||eye.mood()==Mood::SLEEPY){
+    float dx=fx-rx,dy=fy-ry,dz=fz-rz;
+    if(wake.sample(dt,jerk,sqrtf(dx*dx+dy*dy+dz*dz)))eye.poke();
+  }else wake=WakeMotion{};
   if(orientation.sample(fx,fy,fz,dt,jerk)) {
     jolts=Jolts{};
     eye.respond(Cue::Flip);
   }
+  if(saveUpright && orientation.ready) storeUpright();
   if(orientation.flipped) {
-    eye.setTilt(true,0,-1);tilting=true;
+    eye.hanging();eye.setTilt(true,0,-1);tilting=true;
     return;
   }
   float vertical=orientation.ready?-(orientation.ux*fx+orientation.uy*fy):0;
   Cue detected=handling.update(dt,vertical,fz,jerk,jx,jy);
   if(detected!=Cue::Count)eye.respond(detected);
-  if(handling.wear>0 && eye.mood()!=Mood::SHAKE) {
-    jolts=Jolts{};eye.setTilt(false,0,0);tilting=false;return;
-  }
   if (jerk > maxJerk) maxJerk = jerk;
-  unsigned n = jolts.update(now,jerk,eye.mood()==Mood::SHAKE,jx,jy,jz);
+  unsigned n = jolts.update(now,jerk,eye.mood()==Mood::SHAKE,jx,jy,jz,handling.wear>0);
   if (n == 3) {
     ++shakeCount;
     eye.shake((jolts.strength()-.9f)/2.1f);
@@ -435,7 +472,7 @@ static void handleImu(float dt) {
     eye.driveShake((jerk-.74f)/2.26f);
   else if (n && eye.mood() == Mood::AWAKE)
     eye.respond(Cue::Gentle);
-  if (jolts.busy()) {
+  if (jolts.busy() || handling.wear>0) {
     if (tilting && !touching) eye.setTilt(false,0,0);
     tilting = false;
     return;
@@ -444,7 +481,10 @@ static void handleImu(float dt) {
 
   // Neigung gegenüber der Ruhelage -> Blick (kehrt nach ein paar Sekunden zur Mitte zurück)
   float vx = (fx - rx) / 0.35f, vy = (fy - ry) / 0.35f, lx, ly;
-  switch (rot & 3) {                         // Sensor dreht mit dem Board mit
+  if(handed && orientation.ready){
+    lx=handed*(orientation.uy*vx-orientation.ux*vy);
+    ly=orientation.ux*vx+orientation.uy*vy;
+  } else switch (rot & 3) {                         // Sensor dreht mit dem Board mit
     case 0: lx = vx; ly = vy; break;
     case 1: lx = vy; ly = -vx; break;
     case 2: lx = -vx; ly = -vy; break;
@@ -474,7 +514,7 @@ static void handleSerial() {
     else if (c == 't') eye.respond(Cue::Poke);
     else if (c == 'p') eye.respond(Cue::Pet);
     else if (c == 'g') eye.respond(Cue::Gentle);
-    else if (c == 'k') { orientation=Orientation{};eye.setTilt(false,0,0);Serial.println("Hold upright to calibrate"); }
+    else if (c == 'k') { orientation=Orientation{};saveUpright=true;eye.setTilt(false,0,0);Serial.println("Hold upright to calibrate"); }
     else if (c == 'u') eye.respond(Cue::Flip);
     else if (c == 'l') eye.respond(Cue::Lift);
     else if (c == 'c') eye.power(true,false);
@@ -482,6 +522,7 @@ static void handleSerial() {
     else if (c == 'x') eye.power(false,false);
     else if (c == 's') eye.shake();
     else if (c == 'd') eye.dizzy();
+    else if (c == 'j') eye.dreamNow();
     else if (c == 'z') eye.forceSleepy();
     else if (c == 'i') {
       sensors::report();
@@ -522,6 +563,7 @@ void setup() {
   parallel = bands[1] && s_go && s_done &&
       xTaskCreatePinnedToCore(workerTask, "render", 4096, nullptr, 5, nullptr, 0) == pdPASS;
   Serial.printf("Streifenpuffer: %s, Drehung r%d\n", parallel ? "parallel" : "einfach", rot);
+  loadUpright();
   sensors::begin();
   motor::begin();
   Serial.printf("Touch: %s | Bewegungssensor: %s | PSRAM frei: %u kB\n",
@@ -534,7 +576,17 @@ void setup() {
   if (ui::beginBoot(esp_random()%4)) {
     seamless=ui::builtInBoot();
     uint32_t t=millis(); Rect area;
+    uint32_t lastSample=t;
     while (ui::bootFrame(millis()-t,area)) {
+      // Learn upright during the intro, before the first turn.
+      if(!orientation.ready && millis()-lastSample>=25){
+        lastSample=millis();
+        float x,y,z;
+        if(imu::read(x,y,z)){
+          mapAxes(x,y);
+          orientation.sample(x,y,z,.025f,0);
+        } else orientation.stable=0;
+      }
       if (!area.empty()) drawRect(area);
       delay(1);
     }
@@ -568,6 +620,17 @@ void loop() {
     lastIn = millis();
     sensors::service();
     if (!ui::menu()) handleImu(dIn);
+    else if(ui::calibrating()){
+      float x=0,y=0,z=0,ux,uy,h;
+      bool ok=imu::read(x,y,z);
+      mapAxes(x,y);
+      if(ui::gravity(ok,x,y,z,dIn,ux,uy,h)){
+        orientation=Orientation{};
+        orientation.ux=ux;orientation.uy=uy;orientation.ready=true;
+        handed=h;
+        ui::calibrationDone(storeUpright());
+      }
+    }
     handleTouch();
   }
 
@@ -627,7 +690,7 @@ void loop() {
   // Fester Takt, verpasste Termine nicht in einem Schub nachholen.
   static uint32_t peakUs = 0, drawUs = 0, overBudget = 0;
   now = micros();
-  uint32_t frameUs = eye.mood() == Mood::SLEEP && millis() - sleepSince > 1500 ? 100000 : 16667;
+  uint32_t frameUs = eye.dreaming()?33333:eye.mood() == Mood::SLEEP && millis() - sleepSince > 1500 ? 100000 : 16667;
   if (bands[0] && (int32_t)(now - nextFrame) >= 0) {
     nextFrame += frameUs;
     if ((int32_t)(now - nextFrame) >= 0) nextFrame = now + frameUs;

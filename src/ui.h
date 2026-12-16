@@ -19,6 +19,9 @@ bool action(Action a); // true if menu should close
 bool dirty();
 bool gesture(int x,int y,int endX,int endY);
 void paintMenu();
+bool calibrating();
+bool gravity(bool ok,float x,float y,float z,float dt,float &ux,float &uy,float &hand);
+void calibrationDone(bool saved);
 bool beginBoot(unsigned variant=0);
 bool builtInBoot();
 bool bootFrame(uint32_t elapsed, Rect &area);

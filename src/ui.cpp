@@ -1,3 +1,4 @@
+#include "compass.h"
 #include "ui.h"
 #include "boot_intro.h"
 #include "board.h"
@@ -124,7 +125,28 @@ void apply(EyeConfig &cfg) {
 }
 bool enabled() { return booting || canvas!=nullptr; }
 bool menu() { return inMenu; }
+static Compass compass;
+static bool guiding=false,offline=false;
+static int result=0;
+bool calibrating(){return guiding;}
+static void startGuide(){
+  compass=Compass{};guiding=true;offline=false;result=0;redraw=true;
+}
+bool gravity(bool ok,float x,float y,float z,float dt,float &ux,float &uy,float &hand){
+  if(!guiding)return false;
+  int tick=int(compass.held*20);
+  if(offline==ok)redraw=true;
+  offline=!ok;
+  if(!ok)compass.resetHold();
+  else if(compass.sample(x,y,z,dt)){
+    compass.axes(ux,uy,hand);return true;
+  }
+  if(tick!=int(compass.held*20))redraw=true;
+  return false;
+}
+void calibrationDone(bool saved){guiding=false;result=saved?1:-1;redraw=true;}
 bool enter() {
+  guiding=false;result=0;
   if(!alloc()) return false;
   inMenu=true; buttonFocus=false; item=0; redraw=true; return true;
 }
@@ -136,37 +158,49 @@ void leave() {
       p.end();
     }
   }
-  inMenu=false; release();
+  inMenu=false; guiding=false; release();
 }
 bool dirty() { return redraw; }
-// Three touch pages. BOOT/serial can still focus every control independently.
-static const int pages[]={0,1,1,2,2};
+// Four touch pages. BOOT/serial can still focus every control independently.
+static const int pages[]={0,1,1,2,3,3};
 static void focus(unsigned n) {
-  item=n; redraw=true;
+  item=n; result=0; redraw=true;
   if(item==3) scanCard();
 }
 bool action(Action a) {
+  if(guiding){guiding=false;redraw=true;return false;}
   if(a==Action::Back)return true;
   buttonFocus=true;
-  if(a==Action::Next) focus((item+1)%5);
+  if(a==Action::Next) focus((item+1)%6);
   else switch(item) {
     case 0: settings.color=(settings.color+1)%5;break;
     case 1: settings.brightness=(settings.brightness+1)%5;break;
     case 2: settings.sleep=(settings.sleep+1)%4;break;
     case 3: scanCard();break;
-    case 4: return true;
+    case 4: startGuide();break;
+    case 5: return true;
   }
   redraw=true;return false;
+}
+// Counter-rotate the guide after each confirmed quarter turn.
+static void guidePoint(int &x,int &y){
+  int turns=compass.step-(compass.held>=.15f?0:1);
+  for(int n=0;n<turns;n++){int old=x;x=y;y=319-old;}
 }
 bool gesture(int x,int y,int endX,int endY) {
   int dx=endX-x,dy=endY-y,page=pages[item];
   x-=Offset;y-=Offset;
   buttonFocus=false;redraw=true;
+  if(guiding){
+    guidePoint(x,y);
+    if(abs(dx)<30&&abs(dy)<30&&y>=248&&x>=55&&x<=265)guiding=false;
+    return false;
+  }
   bool swipe=abs(dx)>=48 && abs(dx)>abs(dy);
   if(swipe || (abs(dx)<25 && abs(dy)<25 && y>=-10 && y<59 && (x<61 || x>=259))) {
     int direction=swipe?(dx<0?1:-1):(x<61?-1:1);
-    const unsigned start[]={0,1,3};
-    focus(start[(page+direction+3)%3]);return false;
+    const unsigned start[]={0,1,3,4};
+    focus(start[(page+direction+4)%4]);return false;
   }
   if(abs(dx)>30 || abs(dy)>30)return false;
   if(y>=251 && y<=327 && x>=73 && x<=247)return true;
@@ -176,6 +210,7 @@ bool gesture(int x,int y,int endX,int endY) {
     if(y>=83 && y<148) {settings.brightness=x/64;item=1;}
     if(y>=181 && y<245) {settings.sleep=x/80;item=2;}
   }
+  if(page==3 && y>=160 && y<245)startGuide();
   if(page==2 && y>=160 && y<245)focus(3);
   return false;
 }
@@ -203,16 +238,39 @@ static void choices(int y,const char *const *names,int count,int selected) {
     textAt((left+right)/2,y+24,names[i],i==selected?0:Ink);
   }
 }
+static void paintGuide(){
+  static const char *titles[]={"USB DOWN","USB RIGHT","USB UP","USB LEFT","USB DOWN"};
+  int step=compass.step;
+  textAt(160,20,titles[step],Ink,3);
+  for(int j=0;j<5;j++)pill(101+j*25,46,18,6,j<step?0x56D5:j==step?Blue:0x1949);
+  for(int j=0;j<64;j++){
+    float a=j*.09817477f;
+    pill(157+int(74*sinf(a)),137-int(74*cosf(a)),6,6,j<compass.held*80?0x56D5:0x1949);
+  }
+  int dx[]={0,1,0,-1,0},dy[]={1,0,-1,0,1};
+  for(int side:{-1,1}){
+    int cx=160+side*23;
+    pill(cx-21,116,42,48,colors[settings.color]);
+    pill(cx-11+dx[step]*8-side*3,129+dy[step]*9,22,22,settings.color==4?cream:0);
+  }
+  for(int k=-10;k<=10;k++){
+    int d=64-abs(k);
+    pill(157+d*dx[step]+k*dy[step],137+d*dy[step]-k*dx[step],6,6,Ink);
+  }
+  textAt(160,235,offline?"CHECK SENSOR":compass.held>0?"HOLD STILL":step?"TURN THE STAR":"FACE SCREEN TO YOU",offline?0xFC88:Blue);
+  pill(71,260,178,54,0x1949);textAt(160,287,"CANCEL",Ink);
+}
 void paintMenu() {
   clear();redraw=false;
+  if(guiding){paintGuide();return;}
   int page=pages[item];
-  const char *titles[]={"EYES","DISPLAY","SD CARD"};
+  const char *titles[]={"EYES","DISPLAY","SD CARD","DIRECTIONS"};
   const char *names[]={"SAPPHIRE","ICE BLUE","VIOLET","JADE","CHERRY"};
   const char *levels[]={"25","45","65","85","100"};
   const char *times[]={"15S","45S","2M","5M"};
 
   label(titles[page],10,3,Ink);
-  for(int i=0;i<3;++i)pill(136+i*18,42,12,6,i==page?Blue:0x2988);
+  for(int i=0;i<4;++i)pill(127+i*18,42,12,6,i==page?Blue:0x2988);
   for(int side:{-1,1}) {
     int cx=160+side*132;
     pill(cx-22,2,44,44,0x10E5);
@@ -233,6 +291,10 @@ void paintMenu() {
   } else if(page==1) {
     label("BRIGHTNESS",64,2,item==1?Blue:Ink);choices(91,levels,5,settings.brightness);
     label("SLEEP AFTER",164,2,item==2?Blue:Ink);choices(190,times,4,settings.sleep);
+  } else if(page==3){
+    textAt(160,94,result==1?"SAVED":result<0?"SESSION ONLY":"USB DOWN",result==1?0x56D5:Ink,3);
+    textAt(160,135,"SCREEN FACING YOU",Quiet);
+    pill(38,170,244,62,0x1949);textAt(160,201,"CALIBRATE",Blue,3);
   } else {
     char info[28];
     if(sdReady)snprintf(info,sizeof(info),"%u MIB",capacity);
@@ -241,10 +303,10 @@ void paintMenu() {
     label(status,130,2,Ink);
     pill(46,170,228,62,0x10E5);textAt(160,201,"RESCAN",Blue,3);
   }
-  pill(77,258,166,60,buttonFocus&&item==4?Blue:0x1949);
-  textAt(160,288,"DONE",buttonFocus&&item==4?0:Ink,3);
-  if(buttonFocus && item!=4) {
-    int y[]={205,115,214,201};
+  pill(77,258,166,60,buttonFocus&&item==5?Blue:0x1949);
+  textAt(160,288,"DONE",buttonFocus&&item==5?0:Ink,3);
+  if(buttonFocus && item!=5) {
+    int y[]={205,115,214,201,201};
     rect(0,y[item]-13,3,26,0xFFFF);
   }
 }
@@ -258,8 +320,11 @@ bool bootFrame(uint32_t elapsed,Rect &area) { return booting && intro.frame(elap
 void endBoot() { booting=false; }
 void renderRow(int y,int x0,int x1,uint16_t *out,int step) {
   if(booting) { intro.renderRow(y,x0,x1,out,step); return; }
-  for(int x=x0;x<=x1;++x,out+=step)
+  for(int x=x0;x<=x1;++x,out+=step){
+    int u=x-Offset,v=y-Offset;
+    if(guiding)guidePoint(u,v);
     *out=(canvas && x>=Offset && x<Offset+Size && y>=Offset && y<Offset+Size)
-        ?canvas[(y-Offset)*Size+x-Offset]:0;
+        ?canvas[v*Size+u]:0;
+  }
 }
 }
