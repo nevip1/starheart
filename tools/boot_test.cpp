@@ -4,6 +4,15 @@
 #include <vector>
 #include <cstdio>
 int main() {
+  unsigned hits=0;
+  for(int ms=0;ms<=2000;++ms) {
+    auto b=BootIntro::bounce(ms/1000.f);
+    assert(b.x*b.x+b.y*b.y <= (BootIntro::Wall+.005f)*(BootIntro::Wall+.005f));
+    assert(fabsf(b.dx*b.dx+b.dy*b.dy-1)<.0001f);
+    assert(b.hits>=hits); hits=b.hits;
+  }
+  assert(hits>=3);
+  printf("Pong collision test passed: %u bounces, unit speed preserved\n",hits);
   BootIntro intro; intro.reset();
   std::vector<uint16_t> partial(466*466), full(466*466);
   Rect r;

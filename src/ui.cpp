@@ -173,6 +173,7 @@ bool beginBoot() {
   if(!clipFrames && sdMounted) closeSD();
   return true;
 }
+bool builtInBoot() { return booting && !clipFrames; }
 bool bootFrame(uint32_t elapsed,Rect &area) {
   area={Offset,Offset,Offset+Size-1,Offset+Size-1};
   if(!booting) return false;

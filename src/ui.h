@@ -19,6 +19,7 @@ bool action(Action a); // true if menu should close
 bool dirty();
 void paintMenu();
 bool beginBoot();
+bool builtInBoot();
 bool bootFrame(uint32_t elapsed, Rect &area);
 void endBoot();
 void renderRow(int y, int x0, int x1, uint16_t *out, int step);
