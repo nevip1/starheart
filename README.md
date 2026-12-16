@@ -78,7 +78,11 @@ Im Simulator unter „12 Reaktionen testen“ oder im Serial Monitor per Großbu
 | K | Frösteln | schnell seitlich wischen |
 | L | Erschrecken | ein kräftiger Ruck |
 
-Drei getrennte Rucke mit jeweils weniger als 420 ms Abstand lösen sofort eine der drei Schüttelreaktionen aus. Einzel- und Doppelrucke werden erst nach 420 ms Pause ausgewertet. Während der rund zwei Sekunden langen Reaktion und bis zur anschließenden Beruhigung werden weitere Rucke ignoriert. Die Gesten ersetzen Kamera-, Temperatur- und Geräuscherkennung. Die Bewegungen in `src/motions.h` bestehen aus Zeitpunkten, Blickrichtung, Pupillengröße und Lidpositionen. Die Werte im Simulator stehen in `motions` in derselben Reihenfolge.
+Drei getrennte Rucke mit jeweils weniger als 420 ms Abstand lösen sofort eine der drei Schüttelreaktionen aus. Einzel- und Doppelrucke werden erst nach 420 ms Pause ausgewertet. Weitere Rucke verstärken und verlängern die Bewegung, ohne den Ablauf neu zu starten. Die Stärke und die Dauer bestimmen, wie weit und wie schnell sich beide Augen bewegen. Richtung und Rhythmus variieren. Im Simulator den Regler „Stärke“ einstellen und „Schütteln“ gedrückt halten.
+
+Mit `i` im Serial Monitor (115200 Baud) lassen sich Touch (0x38) und IMU (0x6B) getrennt prüfen. `Reads` und `Errors` zählen erfolgreiche und fehlgeschlagene Zugriffe seit dem Start. Bei wiederholten I²C-Fehlern wartet die Firmware vor dem nächsten Versuch 125 ms bis 4 Sekunden. Wenn beide Geräte ausfallen, wird der Bus neu gestartet. Mit `s` lässt sich die Animation ohne Sensor auslösen.
+
+ Die Gesten ersetzen Kamera-, Temperatur- und Geräuscherkennung. Die Bewegungen in `src/motions.h` bestehen aus Zeitpunkten, Blickrichtung, Pupillengröße und Lidpositionen. Die Werte im Simulator stehen in `motions` in derselben Reihenfolge.
 
 ## Probleme beim ersten Bauen
 

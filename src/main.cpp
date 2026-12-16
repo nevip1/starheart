@@ -23,7 +23,7 @@ static constexpr int BAND_PIXELS = 8192;
 static uint16_t *bands[2] = {};
 static uint16_t *fb = nullptr;
 static bool parallel = false;
-static bool hasTouch = false, hasImu = false;
+
 
 // ---------- Drehung: Display-Pixel <-> Augen-Pixel ----------
 static inline void physToLog(int px, int py, int &lx, int &ly) {
@@ -246,8 +246,13 @@ static void handleTouch() {
   static uint32_t t0, lastTap;
   static int travel;
   int16_t x, y;
-  bool on = hasTouch && touch::read(x, y);
-  if (on) {
+  touch::State state = touch::read(x,y);
+  if (state == touch::State::Error) {
+    if (down && dragged) eye.setTilt(false,0,0);
+    down = dragged = false; lastTap = 0;
+    return;
+  }
+  if (state == touch::State::Down) {
     int lx, ly; physToLog(x, y, lx, ly);
     if (!down) {
       down = true; dragged = false; sx = x; sy = y; t0 = millis();
@@ -282,12 +287,17 @@ static void handleTouch() {
 
 static float g_ax, g_ay, g_az;                // letzte Messung (für "i")
 static void handleImu(float dt) {
-  if (!hasImu) return;
   static bool init = false;
   static float fx, fy, fz, rx, ry, rz;      // fx = schnell geglättet, rx = Ruhelage (langsam)
   static Jolts jolts;
   float ax, ay, az;
-  if (!imu::read(ax, ay, az)) return;
+  static bool tilting = false;
+  if (!imu::read(ax, ay, az)) {
+    if (tilting) eye.setTilt(false,0,0);
+    tilting = init = false;
+    jolts = Jolts{};
+    return;
+  }
 #if IMU_SWAP_XY
   { float t = ax; ax = ay; ay = t; }
 #endif
@@ -309,10 +319,11 @@ static void handleImu(float dt) {
   uint32_t now = millis();
   if (jerk > 0.15f) eye.poke();              // hochgehoben / bewegt: aufwachen
   unsigned n = jolts.update(now, jerk, eye.mood() == Mood::SHAKE);
-  if (n == 3) eye.shake();
+  if (n == 3) eye.shake((jolts.strength()-.9f)/2.1f);
+  else if (eye.mood()==Mood::SHAKE && jerk>.74f)
+    eye.driveShake((jerk-.74f)/2.26f);
   else if (n && eye.mood() == Mood::AWAKE)
     eye.react(n == 1 ? Motion::Startle : Motion::Anxious);
-  static bool tilting = false;
   if (jolts.busy()) {
     if (tilting) eye.setTilt(false,0,0);
     tilting = false;
@@ -350,7 +361,7 @@ static void handleSerial() {
     else if (c == 's') eye.shake();
     else if (c == 'd') eye.dizzy();
     else if (c == 'z') eye.forceSleepy();
-    else if (c == 'i') Serial.printf("IMU ax=%.2f ay=%.2f az=%.2f g | Stimmung: %s\n", g_ax, g_ay, g_az, moodName(eye.mood()));
+    else if (c == 'i') { sensors::report(); Serial.printf("IMU ax=%.2f ay=%.2f az=%.2f g | Stimmung: %s\n", g_ax, g_ay, g_az, moodName(eye.mood())); }
     last = c;
   }
 }
@@ -362,17 +373,15 @@ void setup() {
   Serial.println("\n*** Starheart startet ***");
   eyeSeed(esp_random());
 
-  Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 400000);
   if (!disp::begin()) Serial.println("FEHLER: Display startet nicht");
   Serial.printf("Display-Treiber: %s (ID 0x%02X)\n", disp::panelName(), disp::panelId());
   disp::setBrightness(CFG.brightness);
   disp::testPattern();
 
-  hasTouch = touch::begin();
-  hasImu = imu::begin();
+  sensors::begin();
   motor::begin();
   Serial.printf("Touch: %s | Bewegungssensor: %s | PSRAM frei: %u kB\n",
-                hasTouch ? "ok" : "FEHLT", hasImu ? "ok" : "FEHLT", (unsigned)(ESP.getFreePsram() / 1024));
+                sensors::ready(I2C_TOUCH) ? "ok" : "FEHLT", sensors::ready(I2C_IMU) ? "ok" : "FEHLT", (unsigned)(ESP.getFreePsram() / 1024));
 
   uint32_t tSpr = millis();
   bool spr = eye.buildSprites();
@@ -408,6 +417,7 @@ void loop() {
     float dIn = lastIn ? (millis() - lastIn) / 1000.0f : 0.02f;
     if (dIn > 0.1f) dIn = 0.1f;
     lastIn = millis();
+    sensors::service();
     handleImu(dIn);
     handleTouch();
   }

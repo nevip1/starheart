@@ -2,9 +2,17 @@
 #pragma once
 #include <stdint.h>
 
+namespace sensors {
+void begin();
+void service();
+void report();
+bool ready(uint8_t addr);
+}
+
 namespace touch {
 bool begin();                          // true, wenn der Touch-Chip antwortet
-bool read(int16_t &x, int16_t &y);     // true, solange ein Finger drauf ist (Display-Pixel)
+enum class State { Up, Down, Error };
+State read(int16_t &x, int16_t &y);     // true, solange ein Finger drauf ist (Display-Pixel)
 }
 
 namespace imu {
@@ -17,3 +25,4 @@ void begin();
 void buzz(uint16_t ms, uint8_t strength = 200);   // kurz vibrieren
 void update();                                     // in loop() aufrufen
 }
+

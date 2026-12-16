@@ -72,7 +72,8 @@ main{max-width:1240px;margin:0 auto;padding:12px 16px 40px;display:grid;grid-tem
 <h2>Ausprobieren</h2>
 <div class="acts">
 <button id="bTap">Antippen ❤</button>
-<button id="bShake">Schütteln</button>
+<button id="bShake">Schütteln · halten</button>
+<label>Stärke <input type="range" id="strength" min="0" max="100" value="45"></label>
 <button class="alt" id="bDizzy">Spiralen</button>
 <button id="bSleep" class="alt">Sofort müde</button>
 <button id="bNight" class="alt">Nacht: aus</button>
@@ -191,7 +192,7 @@ names.forEach((name,i)=>{
 });
 function sample(dt){
  if(!action)return null;
- elapsed+=1000*dt;
+ if(st===S.SHAKE)elapsed=stT*1000;else elapsed+=1000*dt;
  for(let i=1;i<action.length;i++){
    const a=action[i-1],b=action[i];
    if(elapsed>=b[0])continue;
@@ -205,12 +206,15 @@ const setState=s=>{action=null;nextAct=6;st=s;stT=0;glanceIn=1.5;looking=secondL
 const poke=()=>{idle=0;if(st===S.SLEEP||st===S.SLEEPY){setState(S.AWAKE);waking=true}};
 const tap=()=>{const was=st;poke();if(was===S.SLEEP){A.lidT=0;return}setState(S.LOVE);buzz()};
 const shakeClips=[[[0,0,0,100,0,0],[150,-18,31,93,22,6],[380,7,-90,74,0,0],[600,7,-90,74,0,0],[865,91,-18,88,0,0],[1080,91,-18,88,0,0],[1350,-61,5,96,0,0],[1570,-61,5,96,0,0],[1920,0,0,100,0,0]],[[0,0,0,100,0,0],[175,43,12,105,19,8],[420,-81,-39,77,0,0],[720,-81,-39,77,0,0],[980,0,-94,86,0,0],[1210,75,-41,90,0,0],[1430,46,16,104,0,0],[1630,-14,8,98,0,0],[1920,0,0,100,0,0]],[[0,0,0,100,0,0],[175,-22,37,96,25,4],[425,70,-57,81,0,0],[680,70,-57,81,0,0],[980,-65,8,91,0,0],[1220,41,20,106,0,0],[1440,-24,-10,98,0,0],[1660,10,4,101,0,0],[1920,0,0,100,0,0]]];
-let shakeIndex=2;
+let shakeIndex=2,heldShake=false,power=0,impact=0,hold=0,duration=0,phaseAngle=0,pace=1,bias=0,direction=1;
+const strength=()=>Number($('strength').value??45)/100;
 const shake=()=>{
  poke();
  if(st===S.SHAKE)return;
  setState(S.SHAKE);
- shakeIndex=(shakeIndex+1)%shakeClips.length;
+ shakeIndex=(shakeIndex+(Math.random()<.5?1:2))%shakeClips.length;
+ pace=.93+.14*Math.random();bias=2*Math.PI*Math.random();direction=Math.random()<.5?-1:1;
+ phaseAngle=duration=hold=0;impact=strength();power=.68*impact;
  action=shakeClips[shakeIndex]; elapsed=0;
  buzz();
 };
@@ -218,7 +222,12 @@ $('bDizzy').onclick=()=>{poke();if(st===S.DIZZY){stT=0;return}setState(S.DIZZY);
 function buzz(){const s=$('stage');s.animate([{transform:'translate(0,0)'},{transform:'translate(-3px,1px)'},{transform:'translate(3px,-1px)'},{transform:'translate(-2px,0)'},{transform:'translate(0,0)'}],{duration:220})}
 
 $('screen').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();tap()}});
-$('bTap').onclick=tap;$('bShake').onclick=shake;
+$('bTap').onclick=tap;
+const trigger=$('bShake');
+trigger.style.touchAction='none';
+trigger.onpointerdown=e=>{trigger.setPointerCapture(e.pointerId);heldShake=true;shake()};
+trigger.onlostpointercapture=trigger.onpointerup=trigger.onpointercancel=()=>{heldShake=false};
+trigger.onclick=e=>{if(!e.detail)shake()};
 $('bSleep').onclick=()=>{idle=P.sleepAfter;setState(S.SLEEPY)};
 $('bNight').onclick=()=>{night=!night;$('bNight').textContent='Nacht: '+(night?'an':'aus');poke()};
 // tilt pad + drag on screen
@@ -249,7 +258,13 @@ $('pad').addEventListener('keydown',e=>{const d={ArrowLeft:[-.5,0],ArrowRight:[.
 
 const ease=(v,t,k,dt)=>v+(t-v)*(1-Math.exp(-k*dt));
 function update(dt){
- stT+=dt;idle+=dt;
+ if(st===S.SHAKE&&heldShake&&stT>=.14){hold=.28;impact=Math.max(impact,strength());idle=0}
+ if(st===S.SHAKE&&hold>0){
+   hold=Math.max(0,hold-dt);duration=Math.min(2.8,duration+dt);
+   impact*=Math.exp(-dt*1.6);
+   stT=stT>.7?ease(stT,.7,3,dt):Math.min(.7,stT+dt);
+ }else stT+=dt;
+ idle+=dt;
  const sleepAfter=night?P.sleepAfter*.4:P.sleepAfter;
  if(st===S.AWAKE&&idle>sleepAfter)setState(S.SLEEPY);
  if(st===S.SLEEPY&&stT>8)setState(S.SLEEP);
@@ -294,13 +309,15 @@ function update(dt){
    const smooth=v=>{v=Math.max(0,Math.min(1,v));return v*v*(3-2*v)};
    const t=stT,room=smooth(t/.24)*smooth((1.91-t)/.55);
    const swing=smooth((t-.05)/.22)*smooth((1.84-t)/1.08);
-   const phase=2*Math.PI*(2.55*t-.34*t*t);
-   let x=Math.sin(phase),y=Math.cos(phase*1.35);
-   if(shakeIndex===1){x=-Math.cos(phase);y=Math.sin(phase*.82)}
-   if(shakeIndex===2){x=Math.sin(phase*.77);y=-Math.sin(phase*1.14)}
-   A.zoom=1-.17*room;
-   A.dx=(shakeIndex===2?31:48)*swing*x;
-   A.dy=(shakeIndex===0?39:59)*swing*y;
+   power=ease(power,Math.min(1,.68*impact+.23*duration),6,dt);
+   phaseAngle+=2*Math.PI*dt*pace*(2.12+.85*power-.52*t);
+   const phase=phaseAngle+.15*Math.sin(.61*phaseAngle+bias);
+   let x=Math.sin(phase),y=Math.cos(phase*1.35+bias);
+   if(shakeIndex===1){x=-Math.cos(phase);y=Math.sin(phase*.82+bias)}
+   if(shakeIndex===2){x=Math.sin(phase*.77);y=-Math.sin(phase*1.14+bias)}
+   A.zoom=1-(.14+.19*power)*room;
+   A.dx=direction*(36+49*power)*swing*x;
+   A.dy=(43+65*power)*swing*y;
  }else{
    A.dx=ease(A.dx,0,15,dt);A.dy=ease(A.dy,0,15,dt);A.zoom=ease(A.zoom,1,12,dt);
  }

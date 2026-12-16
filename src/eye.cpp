@@ -146,12 +146,26 @@ void Eye::tap() {
   if (was == Mood::SLEEP) return;          // erst mal nur aufwachen
   setMood(Mood::LOVE); buzz_ = true;
 }
-void Eye::shake() {
+void Eye::shake(float strength) {
   poke();
   if (st_ == Mood::SHAKE) return; // Sensor-Nachschwingen startet den Clip nicht neu.
-  shakeIndex_ = (shakeIndex_ + 1) % 3;
+  shakeIndex_ = (shakeIndex_ + (rnd()<.5f ? 1 : 2)) % 3;
+  pace_ = .93f+.14f*rnd();
+  bias_ = 2*PI_F*rnd();
+  direction_ = rnd()<.5f ? -1 : 1;
+  phase_ = duration_ = hold_ = 0;
+  impact_ = clamp01(strength);
+  power_ = .68f*impact_;
   setMood(Mood::SHAKE);
   buzz_ = true;
+}
+
+void Eye::driveShake(float strength) {
+  // Motorimpuls beim Start nicht als zusätzliche Bewegung zählen.
+  if (st_!=Mood::SHAKE || stT_<.14f) return;
+  hold_=.28f;
+  impact_=fmaxf(impact_,clamp01(strength));
+  idle_=0;
 }
 
 void Eye::dizzy() {
@@ -165,7 +179,15 @@ void Eye::setTilt(bool active, float x, float y) { tiltOn_ = active; tiltX_ = x;
 float Eye::brightness() const { return dim_ * (c_.brightness / 255.0f); }
 
 void Eye::update(float dt) {
-  stT_ += dt; idle_ += dt;
+  if (st_==Mood::SHAKE && hold_>0) {
+    // Die Hüllkurve halten, die Phase der Bewegung läuft lückenlos weiter.
+    hold_=fmaxf(0,hold_-dt);
+    duration_=fminf(2.8f,duration_+dt);
+    impact_*=expf(-dt*1.6f);
+    if (stT_>.7f) stT_=ease(stT_,.7f,3,dt);
+    else stT_=fminf(.7f,stT_+dt);
+  } else stT_+=dt;
+  idle_ += dt;
   if (st_ == Mood::AWAKE && idle_ > c_.sleepAfter_s) setMood(Mood::SLEEPY);
   if (st_ == Mood::SLEEPY && stT_ > 8) setMood(Mood::SLEEP);
   if (st_ == Mood::LOVE && stT_ > 2.4f) setMood(Mood::AWAKE);
@@ -256,13 +278,15 @@ void Eye::update(float dt) {
     float t = stT_;
     float room = smooth(t/.24f)*smooth((1.91f-t)/.55f);
     float swing = smooth((t-.05f)/.22f)*smooth((1.84f-t)/1.08f);
-    float phase = 2*PI_F*(2.55f*t-.34f*t*t);
-    float x = sinf(phase), y = cosf(phase*1.35f);
-    if (shakeIndex_ == 1) { x = -cosf(phase); y = sinf(phase*.82f); }
-    if (shakeIndex_ == 2) { x = sinf(phase*.77f); y = -sinf(phase*1.14f); }
-    zoom_ = 1-.17f*room;
-    driftX_ = (shakeIndex_==2 ? 31 : 48)*swing*x;
-    driftY_ = (shakeIndex_==0 ? 39 : 59)*swing*y;
+    power_=ease(power_,clamp01(.68f*impact_+.23f*duration_),6,dt);
+    phase_+=2*PI_F*dt*pace_*(2.12f+.85f*power_-.52f*t);
+    float phase=phase_+.15f*sinf(.61f*phase_+bias_);
+    float x=sinf(phase), y=cosf(phase*1.35f+bias_);
+    if (shakeIndex_==1) { x=-cosf(phase); y=sinf(phase*.82f+bias_); }
+    if (shakeIndex_==2) { x=sinf(phase*.77f); y=-sinf(phase*1.14f+bias_); }
+    zoom_=1-(.14f+.19f*power_)*room;
+    driftX_=direction_*(36+49*power_)*swing*x;
+    driftY_=(43+65*power_)*swing*y;
   } else {
     driftX_ = easeSnap(driftX_,0,15,dt);
     driftY_ = easeSnap(driftY_,0,15,dt);

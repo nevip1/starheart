@@ -20,8 +20,9 @@ public:
   void react(Motion motion);
   void cancelMotion() { motion_ = Motion::Count; nextAct_ = 6; }
   void dizzy();
-  void shake();                  // geschüttelt -> eine von drei Reaktionen
+  void shake(float strength=.45f);                  // geschüttelt -> eine von drei Reaktionen
   void poke();                   // irgendeine Bewegung/Berührung: weckt auf
+  void driveShake(float strength);
   void forceSleepy();
   void setTilt(bool active, float x, float y);
 
@@ -71,6 +72,8 @@ private:
   float followX_ = 0, followY_ = 0, flex_ = 0;
   float driftX_ = 0, driftY_ = 0, zoom_ = 1;
   uint8_t shakeIndex_ = 2;
+  float impact_=0, hold_=0, duration_=0, power_=0;
+  float phase_=0, pace_=1, bias_=0, direction_=1;
   float glanceIn_ = 1.5f;
   bool looking_ = false, secondLook_ = false, waking_ = false;
   Rect zBounds_ = {0, 0, -1, -1};

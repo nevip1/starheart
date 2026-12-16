@@ -1,9 +1,10 @@
 // inputs.cpp – Touch, IMU und Motor
-// Touch und IMU teilen sich den I2C-Bus (SDA 47, SCL 48). Wire.begin() passiert in main.cpp.
+// Touch und IMU teilen sich den I2C-Bus (SDA 47, SCL 48). Initialisierung in sensors::begin().
 #include "inputs.h"
 #include "board.h"
 #include <Arduino.h>
 #include <Wire.h>
+#include <initializer_list>
 
 static bool i2cWrite(uint8_t addr, uint8_t reg, uint8_t val) {
   Wire.beginTransmission(addr);
@@ -13,56 +14,118 @@ static bool i2cWrite(uint8_t addr, uint8_t reg, uint8_t val) {
 static bool i2cRead(uint8_t addr, uint8_t reg, uint8_t *buf, uint8_t n) {
   Wire.beginTransmission(addr);
   Wire.write(reg);
-  if (Wire.endTransmission(false) != 0) return false;
-  if (Wire.requestFrom((uint16_t)addr, (size_t)n) != n) return false;
+  if (Wire.endTransmission(addr == I2C_TOUCH) != 0) return false;
+  if (Wire.requestFrom(addr, (size_t)n, true) != n) return false;
   for (uint8_t i = 0; i < n; i++) buf[i] = Wire.read();
   return true;
 }
 
-// ---------------- Touch (FocalTech FT3168 / FT6146, Adresse 0x38) ----------------
-namespace touch {
-static bool s_ok = false;
-bool begin() {
-  s_ok = i2cWrite(I2C_TOUCH, 0x00, 0x00);   // normaler Betriebsmodus
-  return s_ok;
-}
-bool read(int16_t &x, int16_t &y) {
-  if (!s_ok) return false;
-  uint8_t n = 0, b[4];
-  if (!i2cRead(I2C_TOUCH, 0x02, &n, 1) || (n & 0x0F) == 0) return false;
-  if (!i2cRead(I2C_TOUCH, 0x03, b, 4)) return false;
-  x = ((b[0] & 0x0F) << 8) | b[1];
-  y = ((b[2] & 0x0F) << 8) | b[3];
-  if (x >= LCD_W) x = LCD_W - 1;
-  if (y >= LCD_H) y = LCD_H - 1;
-  return true;
-}
-}  // namespace touch
+// Separate Fehlerzähler: ein ausgefallener Sensor blockiert nicht den anderen.
+namespace sensors {
+struct Device {
+  uint8_t addr;
+  const char *name;
+  bool online;
+  uint32_t retry, errors, reads;
+  uint8_t streak;
+};
+static Device panel = {I2C_TOUCH,"Touch",false,0,0,0,0};
+static Device motion = {I2C_IMU,"IMU",false,0,0,0,0};
+static bool bus = false;
+static uint32_t resetAt;
+static bool due(uint32_t now,uint32_t at) { return (int32_t)(now-at)>=0; }
 
-// ---------------- IMU (QMI8658, Adresse 0x6B) ----------------
-namespace imu {
-static bool s_ok = false;
+static void startBus() {
+  bus = Wire.begin(PIN_I2C_SDA,PIN_I2C_SCL,100000);
+  if (bus) Wire.setTimeOut(10);
+  else Serial.println("I2C: Wire.begin fehlgeschlagen");
+  resetAt = millis()+5000;
+}
+
+static void failed(Device &d) {
+  d.online=false;
+  ++d.errors;
+  if (d.streak<6) ++d.streak;
+  uint32_t wait=125u << (d.streak-1);
+  d.retry=millis()+wait;
+  if (d.streak==1 || d.streak==6)
+    Serial.printf("I2C %s 0x%02X Fehler #%u, erneuter Versuch in %u ms\n",
+                  d.name,d.addr,(unsigned)d.errors,(unsigned)wait);
+}
+static void success(Device &d) {
+  if (d.streak) Serial.printf("I2C %s 0x%02X wieder OK\n",d.name,d.addr);
+  d.streak=0;
+  ++d.reads;
+}
+static void connect(Device &d) {
+  if (d.online || !due(millis(),d.retry)) return;
+  d.online = d.addr==I2C_TOUCH ? touch::begin() : imu::begin();
+  if (!d.online) failed(d);
+}
+void service() {
+  if (!panel.online && !motion.online && due(millis(),resetAt)) {
+    if (bus) Wire.end();
+    startBus();
+  }
+  if (bus) { connect(panel); connect(motion); }
+}
+void begin() {
+  startBus();
+  panel.retry=motion.retry=millis();
+  service();
+}
+bool ready(uint8_t addr) { return addr==I2C_TOUCH ? panel.online : motion.online; }
+void report() {
+  for (Device *d : {&panel,&motion})
+    Serial.printf("I2C %s 0x%02X %s | Reads %u | Errors %u\n",d->name,d->addr,
+                  d->online?"OK":"OFFLINE",(unsigned)d->reads,(unsigned)d->errors);
+}
+}
+
+namespace touch {
 bool begin() {
-  uint8_t who = 0;
-  if (!i2cRead(I2C_IMU, 0x00, &who, 1) || who != 0x05) return false;
-  i2cWrite(I2C_IMU, 0x02, 0x40);   // CTRL1: Adressen automatisch weiterzählen, Little Endian
-  i2cWrite(I2C_IMU, 0x03, 0x16);   // CTRL2: Beschleunigung ±4 g, 125 Hz
-  i2cWrite(I2C_IMU, 0x08, 0x01);   // CTRL7: nur Beschleunigungssensor an (spart Strom)
-  delay(20);
-  s_ok = true;
-  return true;
+  uint8_t count;
+  return i2cWrite(I2C_TOUCH,0x00,0x00) && i2cRead(I2C_TOUCH,0x02,&count,1);
+}
+State read(int16_t &x, int16_t &y) {
+  if (!sensors::panel.online) return State::Error;
+  uint8_t b[5];
+  // Status und Koordinaten als ein zusammenhängender Registerblock.
+  if (!i2cRead(I2C_TOUCH,0x02,b,sizeof(b))) {
+    sensors::failed(sensors::panel);
+    return State::Error;
+  }
+  sensors::success(sensors::panel);
+  if (!(b[0]&15)) return State::Up;
+  x=((b[1]&15)<<8)|b[2]; y=((b[3]&15)<<8)|b[4];
+  if (x>=LCD_W || y>=LCD_H) return State::Error;
+  return State::Down;
+}
+}
+
+namespace imu {
+bool begin() {
+  uint8_t who=0;
+  if (!i2cRead(I2C_IMU,0,&who,1) || who!=0x05) return false;
+  return i2cWrite(I2C_IMU,0x02,0x40) && // Register automatisch weiterzählen
+         i2cWrite(I2C_IMU,0x03,0x16) && // ±4 g
+         i2cWrite(I2C_IMU,0x08,0x01);
 }
 bool read(float &ax, float &ay, float &az) {
-  if (!s_ok) return false;
+  if (!sensors::motion.online) return false;
   uint8_t b[6];
-  if (!i2cRead(I2C_IMU, 0x35, b, 6)) return false;
-  const float k = 1.0f / 8192.0f;  // ±4 g
-  ax = (int16_t)(b[0] | (b[1] << 8)) * k;
-  ay = (int16_t)(b[2] | (b[3] << 8)) * k;
-  az = (int16_t)(b[4] | (b[5] << 8)) * k;
+  if (!i2cRead(I2C_IMU,0x35,b,6)) {
+    sensors::failed(sensors::motion);
+    return false;
+  }
+  sensors::success(sensors::motion);
+  const float k=1.f/8192.f;
+  ax=(int16_t)(b[0]|(b[1]<<8))*k;
+  ay=(int16_t)(b[2]|(b[3]<<8))*k;
+  az=(int16_t)(b[4]|(b[5]<<8))*k;
   return true;
 }
-}  // namespace imu
+}
 
 // ---------------- Vibrationsmotor (PWM über AO3400) ----------------
 namespace motor {

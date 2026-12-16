@@ -39,6 +39,7 @@ int main() {
     assert(detector.update(150*j,1.3f,false)==(j==2 ? 3u : 0u));
     assert(!detector.update(150*j+40,.1f,false));
   }
+  assert(detector.strength()==1.3f);
   assert(!detector.update(510,1.2f,true));
   assert(!detector.update(600,1.2f,false));
   assert(!detector.update(870,.1f,false) && !detector.busy());
@@ -90,6 +91,30 @@ int main() {
     assert(eye.mood()==Mood::AWAKE);
   }
   assert(keys[0]!=keys[1] && keys[1]!=keys[2] && keys[0]!=keys[2]);
+  // Gleicher Zufallsstart: Stärke und Dauer müssen jeweils den Ausschlag erhöhen.
+  auto range = [&](float force) {
+    Eye probe(EyeConfig{});
+    eyeSeed(42);
+    probe.shake(force);
+    float early=0, late=0;
+    for (int i=0;i<240;++i) {
+      probe.driveShake(force);
+      probe.update(1.f/60);
+      probe.prepare();
+      assert(probe.mood()==Mood::SHAKE);
+      auto r=probe.contentRect();
+      float dx=(r.x0+r.x1)*.5f-233, dy=(r.y0+r.y1)*.5f-226;
+      float distance=dx*dx+dy*dy;
+      if (i<60) early+=distance;
+      if (i>=180) late+=distance;
+    }
+    assert(late>early);
+    for (int i=0;i<120;++i) probe.update(1.f/60);
+    assert(probe.mood()==Mood::AWAKE);
+    return early;
+  };
+  float soft=range(.05f), hard=range(1.f);
+  assert(hard>soft);
   for (int i=0; i<56*60; ++i) eye.update(1.f/60);
   assert(eye.mood() == Mood::SLEEP);
   eye.poke();
