@@ -13,6 +13,9 @@
 #include "eye.h"
 #include "jolts.h"
 #include "handling.h"
+#include "hold_ring.h"
+static HoldRing ring;
+static Orientation orientation;
 #include "display.h"
 #include "inputs.h"
 #include "ui.h"
@@ -89,7 +92,10 @@ static void renderRows(int ya, int yb) {
       default: step = -w; break;
     }
     if (ui::enabled()) ui::renderRow(ly, lr.x0, lr.x1, out, step);
-    else eye.renderRow(ly, lr.x0, lr.x1, out, step);
+    else {
+      eye.renderRow(ly,lr.x0,lr.x1,out,step);
+      if(ring.filled)ring.overlay(ly,lr.x0,lr.x1,out,step,CFG.colIris==0xC8C2?0xFAF2:0x65DF);
+    }
   }
 }
 static void workerTask(void *) {
@@ -248,7 +254,13 @@ static void resetFace() {
   s_force = true;
   disp::fill(0);
 }
+static void cancelRing() {
+  if(!ring.filled)return;
+  ring.filled=0;
+  s_prevFull={0,0,465,465};s_force=true;
+}
 static void openMenu() {
+  cancelRing();
   if (ui::menu() || !bands[0] || !ui::enter()) return;
   eye.setTilt(false,0,0);
   eye.poke();
@@ -291,7 +303,7 @@ static void handleTouch() {
   int16_t x, y;
   touch::State state = touch::read(x,y);
   touching=state==touch::State::Down;
-  if(!touching||ui::menu())eye.pet(0);
+  if(!touching||ui::menu()){eye.pet(0);cancelRing();}
   if (ui::menu()) {
     // Ignore a finger that was already touching the face when the menu opened.
     if (down) {
@@ -331,6 +343,12 @@ static void handleTouch() {
       dir=side;anchor=lx;
     }
     if (abs(x - sx) + abs(y - sy) > 16) dragged = true;
+    if(!dragged && !wasAsleep && bands[0]) {
+      unsigned progress=HoldRing::progress(millis()-t0);
+      if(progress>ring.filled)drawRect(ring.advance(progress));
+      if(progress==HoldRing::Steps){lastTap=0;openMenu();return;}
+    }
+    if(dragged)cancelRing();
     if (dragged) {                           // Finger ziehen: Auge schaut hinterher
       float gx = (lx - 233) / 170.0f, gy = (ly - 233) / 170.0f, m = sqrtf(gx * gx + gy * gy);
       if (m > 1) { gx /= m; gy /= m; }
@@ -344,7 +362,7 @@ static void handleTouch() {
     eye.setTilt(false, 0, 0);
     if (wasAsleep) return;
     uint32_t now = millis(), held = now-t0;
-    if ((!dragged && held >= 2000) || (startY<66 && endY-startY>105)) { lastTap=0; openMenu(); }
+    if ((!dragged && held >= HoldRing::Hold) || (startY<66 && endY-startY>105)) { lastTap=0; openMenu(); }
     else if (!dragged && held >= 700) eye.respond(Cue::Hold);
     else if (!dragged) {
       if (lastTap && now-lastTap < 380) { eye.respond(Cue::Double); lastTap = 0; }
@@ -392,14 +410,19 @@ static void handleImu(float dt) {
   rx += (fx - rx) * kr; ry += (fy - ry) * kr; rz += (fz - rz) * kr;
 
   uint32_t now = millis();
-  float vertical[]={fy,-fx,-fy,fx};
-  Cue detected=handling.update(dt,vertical[rot&3],fz,jerk,jx,jy);
+  if(orientation.sample(fx,fy,fz,dt,jerk)) {
+    jolts=Jolts{};
+    eye.respond(Cue::Flip);
+  }
+  if(orientation.flipped) {
+    eye.setTilt(true,0,-1);tilting=true;
+    return;
+  }
+  float vertical=orientation.ready?-(orientation.ux*fx+orientation.uy*fy):0;
+  Cue detected=handling.update(dt,vertical,fz,jerk,jx,jy);
   if(detected!=Cue::Count)eye.respond(detected);
   if(handling.wear>0 && eye.mood()!=Mood::SHAKE) {
     jolts=Jolts{};eye.setTilt(false,0,0);tilting=false;return;
-  }
-  if(handling.inverted && eye.mood()==Mood::AWAKE) {
-    eye.setTilt(true,0,-1);tilting=true;
   }
   if (jerk > maxJerk) maxJerk = jerk;
   unsigned n = jolts.update(now,jerk,eye.mood()==Mood::SHAKE,jx,jy,jz);
@@ -417,7 +440,7 @@ static void handleImu(float dt) {
     return;
   }
 
-  if(handling.inverted)return;
+
   // Neigung gegenüber der Ruhelage -> Blick (kehrt nach ein paar Sekunden zur Mitte zurück)
   float vx = (fx - rx) / 0.35f, vy = (fy - ry) / 0.35f, lx, ly;
   switch (rot & 3) {                         // Sensor dreht mit dem Board mit
@@ -450,6 +473,7 @@ static void handleSerial() {
     else if (c == 't') eye.respond(Cue::Poke);
     else if (c == 'p') eye.respond(Cue::Pet);
     else if (c == 'g') eye.respond(Cue::Gentle);
+    else if (c == 'k') { orientation=Orientation{};eye.setTilt(false,0,0);Serial.println("Hold upright to calibrate"); }
     else if (c == 'u') eye.respond(Cue::Flip);
     else if (c == 'l') eye.respond(Cue::Lift);
     else if (c == 'c') eye.power(true,false);
@@ -460,9 +484,10 @@ static void handleSerial() {
     else if (c == 'z') eye.forceSleepy();
     else if (c == 'i') {
       sensors::report();
+      Serial.printf("Upright ready=%d axis %.2f %.2f\n",orientation.ready,orientation.ux,orientation.uy);
       auto &p=eye.personality;
       Serial.printf("trust %.2f energy %.2f curiosity %.2f irritation %.2f wear %.1f inverted %d\n",
-        p.trust,p.energy,p.curiosity,p.irritation,handling.wear,handling.inverted);
+        p.trust,p.energy,p.curiosity,p.irritation,handling.wear,orientation.flipped);
       Serial.printf("Shakes=%u | hits=%u | %s | peak=%.2f g\n",shakeCount,jolts.hits(),
                     jolts.blocked()?"busy":"ready",maxJerk);
       maxJerk=0;

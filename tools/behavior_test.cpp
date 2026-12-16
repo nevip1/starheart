@@ -1,4 +1,6 @@
 #include "handling.h"
+#include "hold_ring.h"
+#include <vector>
 #include "eye.h"
 #include <cassert>
 #include <cstdio>
@@ -22,8 +24,30 @@ int main(){
   sample(0,1,.25f);
   for(int i=0;i<120;++i)lands+=sample(0,1,0)==Cue::Land;
   assert(lands==1);
-  for(int i=0;i<200;++i)flips+=sample(1,0,0)==Cue::Flip;
-  assert(flips==1);
+  for(int axis=0;axis<4;++axis) {
+    Orientation o;flips=0;
+    float x=cosf(axis*1.5707963f),y=sinf(axis*1.5707963f);
+    for(int i=0;i<60;++i)assert(!o.sample(0,0,1,.02f,0));
+    assert(!o.ready);
+    for(int i=0;i<30;++i)o.sample(x,y,0,.02f,0);
+    assert(o.ready);
+    for(int i=0;i<60;++i)assert(!o.sample(y,-x,0,.02f,0));
+    for(int pass=0;pass<2;++pass){
+      for(int i=0;i<100;++i)flips+=o.sample(-.84f*x,-.84f*y,.54f,.02f,.13f);
+      assert(o.flipped && flips==pass+1);
+      for(int i=0;i<30;++i)o.sample(x,y,0,.02f,.02f);
+      assert(!o.flipped);
+    }
+  }
+  HoldRing ring;
+  assert(!ring.progress(239)&&ring.progress(1999)<96&&ring.progress(2000)==96);
+  std::vector<uint16_t> partial(466*466),full(466*466);
+  for(unsigned n=1;n<=96;n++) {
+    Rect r=ring.advance(n);
+    for(int y=r.y0;y<=r.y1;y++)ring.overlay(y,r.x0,r.x1,&partial[y*466+r.x0],1,1);
+    for(int y=0;y<466;y++)ring.overlay(y,0,465,&full[y*466],1,1);
+    assert(partial==full);
+  }
   h=Handling{};
   for(int i=0;i<500;++i)assert(sample(-.8f,.3f,.23f*sinf(.25f*i))==Cue::Count);
   h=Handling{};

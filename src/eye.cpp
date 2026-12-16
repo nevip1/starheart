@@ -145,7 +145,7 @@ void Eye::power(bool charging,bool low) {
 void Eye::respond(Cue cue) {
   if(cue==Cue::Count)return;
   bool sensor=cue==Cue::Gentle||cue==Cue::Lift||cue==Cue::Flip||cue==Cue::Land;
-  if(sensor&&(protect_>0||st_==Mood::SHAKE||st_==Mood::LOVE))return;
+  if(sensor&&cue!=Cue::Flip&&(protect_>0||st_==Mood::SHAKE||st_==Mood::LOVE))return;
   Motion choice=personality.choose(cue,rnd());
   if((cue==Cue::Pet||cue==Cue::Poke)&&personality.trust>.65f&&
       personality.irritation<.1f&&rnd()<.17f&&st_!=Mood::LOVE){tap();protect_=1;return;}
