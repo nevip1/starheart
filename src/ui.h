@@ -1,0 +1,25 @@
+#pragma once
+#include <stdint.h>
+#include "eye_config.h"
+#include "eye.h"
+
+namespace ui {
+struct Settings {
+  uint8_t brightness = 3, sleep = 1, color = 0, vibration = 1, boot = 1;
+};
+extern Settings settings;
+enum class Action { Next, Select, Back };
+void init();
+void apply(EyeConfig &cfg);
+bool enabled();
+bool enter();
+void leave();
+bool menu();
+bool action(Action a); // true if menu should close
+bool dirty();
+void paintMenu();
+bool beginBoot();
+bool bootFrame(uint32_t elapsed, Rect &area);
+void endBoot();
+void renderRow(int y, int x0, int x1, uint16_t *out, int step);
+}

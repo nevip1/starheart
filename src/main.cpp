@@ -14,6 +14,7 @@
 #include "jolts.h"
 #include "display.h"
 #include "inputs.h"
+#include "ui.h"
 
 static EyeConfig CFG;
 static Eye eye(CFG);
@@ -86,7 +87,8 @@ static void renderRows(int ya, int yb) {
       case 2: step = -1; break;
       default: step = -w; break;
     }
-    eye.renderRow(ly, lr.x0, lr.x1, out, step);
+    if (ui::enabled()) ui::renderRow(ly, lr.x0, lr.x1, out, step);
+    else eye.renderRow(ly, lr.x0, lr.x1, out, step);
   }
 }
 static void workerTask(void *) {
@@ -240,13 +242,70 @@ static bool drawFrame() {
 }
 
 // ---------- Eingaben ----------
+static void resetFace() {
+  s_prevFull = {0,0,-1,-1};
+  s_force = true;
+  disp::fill(0);
+}
+static void openMenu() {
+  if (ui::menu() || !bands[0] || !ui::enter()) return;
+  eye.setTilt(false,0,0);
+  eye.poke();
+  disp::sleep(false);
+  disp::setBrightness(CFG.brightness);
+  resetFace();
+}
+static void menuAction(ui::Action action) {
+  if (!ui::menu()) return;
+  bool exit=ui::action(action);
+  ui::apply(CFG); eye.configure(CFG);
+  disp::setBrightness(CFG.brightness);
+  if (exit) {
+    ui::leave();
+    eye.poke();
+    resetFace();
+  }
+}
+static void handleButton() {
+  static bool raw=false, down=false;
+  static uint32_t changed=0, pressed=0;
+  bool r=digitalRead(PIN_BOOT)==LOW;
+  uint32_t now=millis();
+  if (r!=raw) { raw=r; changed=now; }
+  if (raw==down || now-changed<25) return;
+  down=raw;
+  if (down) { pressed=now; return; }
+  bool hold=now-pressed>=650;
+  if (ui::menu()) menuAction(hold?ui::Action::Select:ui::Action::Next);
+  else if (hold) openMenu();
+  else eye.poke();
+}
 static void handleTouch() {
-  static bool down = false, dragged = false, wasAsleep = false;
+  static bool down = false, dragged = false, wasAsleep = false, menuDown = false;
   static int16_t sx, sy, startY, endY, lastX;
   static uint32_t t0, lastTap;
   static int travel;
   int16_t x, y;
   touch::State state = touch::read(x,y);
+  if (ui::menu()) {
+    // Ignore a finger that was already touching the face when the menu opened.
+    if (down) {
+      if (state!=touch::State::Down) down=dragged=false;
+      menuDown=false;
+      return;
+    }
+    if (state==touch::State::Error) menuDown=false;
+    else if (state==touch::State::Down && !menuDown) {
+      menuDown=true;
+      int lx,ly; physToLog(x,y,lx,ly);
+      if (ly>=350) menuAction(ui::Action::Back);
+      else menuAction(lx<233?ui::Action::Next:ui::Action::Select);
+      // The press which closes the menu must not also tap the eyes.
+      if (!ui::menu()) { down=true; wasAsleep=true; dragged=false; sx=x; sy=y; t0=millis(); startY=endY=ly; lastX=lx; travel=0; }
+    } else if (state==touch::State::Up) menuDown=false;
+    return;
+  }
+  menuDown=false;
   if (state == touch::State::Error) {
     if (down && dragged) eye.setTilt(false,0,0);
     down = dragged = false; lastTap = 0;
@@ -274,7 +333,8 @@ static void handleTouch() {
     eye.setTilt(false, 0, 0);
     if (wasAsleep) return;
     uint32_t now = millis(), held = now-t0;
-    if (!dragged && held >= 700) eye.react(Motion::Nuzzle);
+    if (!dragged && held >= 2000) { lastTap=0; openMenu(); }
+    else if (!dragged && held >= 700) eye.react(Motion::Nuzzle);
     else if (!dragged) {
       if (lastTap && now-lastTap < 380) { eye.react(Motion::Excited); lastTap = 0; }
       else { eye.tap(); lastTap = now; }
@@ -355,7 +415,9 @@ static void handleSerial() {
   static char last = 0;
   while (Serial.available()) {
     char c = Serial.read();
-    if (last == 'r' && c >= '0' && c <= '3') {
+    if (c=='m') { if(ui::menu()) menuAction(ui::Action::Back); else openMenu(); }
+    else if(ui::menu()) { if(c=='n') menuAction(ui::Action::Next); else if(c=='+') menuAction(ui::Action::Select); }
+    else if (last == 'r' && c >= '0' && c <= '3') {
       rot = c - '0'; disp::fill(0); s_prevFull = {0, 0, -1, -1}; s_force = true;
       Serial.printf("Drehung = %d (in board.h als SCREEN_ROTATION eintragen)\n", rot);
     } else if (c >= 'A' && c < 'A' + (int)Motion::Count) eye.react((Motion)(c-'A'));
@@ -387,17 +449,11 @@ void setup() {
 
   if (!disp::begin()) Serial.println("FEHLER: Display startet nicht");
   Serial.printf("Display-Treiber: %s (ID 0x%02X)\n", disp::panelName(), disp::panelId());
+  ui::init();
+  ui::apply(CFG); eye.configure(CFG);
   disp::setBrightness(CFG.brightness);
-  disp::testPattern();
+  pinMode(PIN_BOOT,INPUT_PULLUP);
 
-  sensors::begin();
-  motor::begin();
-  Serial.printf("Touch: %s | Bewegungssensor: %s | PSRAM frei: %u kB\n",
-                sensors::ready(I2C_TOUCH) ? "ok" : "FEHLT", sensors::ready(I2C_IMU) ? "ok" : "FEHLT", (unsigned)(ESP.getFreePsram() / 1024));
-
-  uint32_t tSpr = millis();
-  bool spr = eye.buildSprites();
-  Serial.printf("Teile vorberechnet: %s (%lu ms)\n", spr ? "ok" : "FEHLER, langsamer Modus", millis() - tSpr);
   for (auto &band : bands)
     band = (uint16_t *)heap_caps_malloc(BAND_PIXELS * sizeof(uint16_t),
                                         MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
@@ -408,8 +464,26 @@ void setup() {
   parallel = bands[1] && s_go && s_done &&
       xTaskCreatePinnedToCore(workerTask, "render", 4096, nullptr, 5, nullptr, 0) == pdPASS;
   Serial.printf("Streifenpuffer: %s, Drehung r%d\n", parallel ? "parallel" : "einfach", rot);
-  motor::buzz(60, 160);                      // "Hallo"
-  Serial.println("Befehle: t=antippen s=schuetteln z=muede i=Sensoren r0..r3=Drehung");
+  if (ui::beginBoot()) {
+    uint32_t t=millis(); Rect area;
+    while (ui::bootFrame(millis()-t,area)) {
+      if (!area.empty()) drawRect(area);
+      delay(1);
+    }
+    ui::endBoot();
+  }
+  sensors::begin();
+  motor::begin();
+  Serial.printf("Touch: %s | Bewegungssensor: %s | PSRAM frei: %u kB\n",
+                sensors::ready(I2C_TOUCH) ? "ok" : "FEHLT", sensors::ready(I2C_IMU) ? "ok" : "FEHLT", (unsigned)(ESP.getFreePsram() / 1024));
+
+  uint32_t tSpr = millis();
+  bool spr = eye.buildSprites();
+  Serial.printf("Teile vorberechnet: %s (%lu ms)\n", spr ? "ok" : "FEHLER, langsamer Modus", millis() - tSpr);
+  disp::fill(0);
+  s_tRender=s_tPush=s_pixels=0;
+  if (ui::settings.vibration) motor::buzz(60, 160);                      // "Hallo"
+  Serial.println("Befehle: t=antippen s=schuetteln z=muede i=Sensoren r0..r3=Drehung m=Menu n=Weiter +=Auswahl");
 }
 
 void loop() {
@@ -423,6 +497,7 @@ void loop() {
   if (dt > 0.05f) dt = 0.05f;
 
   handleSerial();
+  handleButton();
   // Touch und Bewegungssensor 50x pro Sekunde lesen (reicht, und entlastet den I2C-Bus)
   static uint32_t lastIn = 0;
   if (millis() - lastIn >= 20) {
@@ -430,8 +505,20 @@ void loop() {
     if (dIn > 0.1f) dIn = 0.1f;
     lastIn = millis();
     sensors::service();
-    handleImu(dIn);
+    if (!ui::menu()) handleImu(dIn);
     handleTouch();
+  }
+
+  if (ui::menu()) {
+    screenOff=false; sleepSince=0; curBright=0;
+    motor::update();
+    if (ui::dirty() && bands[0]) {
+      ui::paintMenu();
+      drawRect({73,73,392,392});
+    }
+    nextFrame=micros();
+    statT=0; frames=0; s_tRender=s_tPush=s_pixels=0;
+    delay(2); return;
   }
 
   if (testing) {
@@ -455,7 +542,7 @@ void loop() {
   }
 
   eye.update(dt);
-  if (eye.wantsBuzz()) motor::buzz(eye.mood() == Mood::DIZZY ? 220 : eye.mood() == Mood::SHAKE ? 80 : 70);
+  if (eye.wantsBuzz() && ui::settings.vibration) motor::buzz(eye.mood() == Mood::DIZZY ? 220 : eye.mood() == Mood::SHAKE ? 80 : 70);
   motor::update();
 
   if (lastMood == Mood::SLEEP && eye.mood() != Mood::SLEEP) nextFrame = now;

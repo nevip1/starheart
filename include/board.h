@@ -39,3 +39,10 @@
 #define IMU_FLIP_X    0
 #define IMU_FLIP_Y    0
 
+
+// microSD: separate SPI bus from the AMOLED; BOOT is active low.
+#define PIN_SD_CS   38
+#define PIN_SD_MOSI 39
+#define PIN_SD_MISO 40
+#define PIN_SD_SCLK 41
+#define PIN_BOOT    0

@@ -27,6 +27,7 @@ public:
   void setTilt(bool active, float x, float y);
 
   void update(float dt);
+  void configure(const EyeConfig &cfg) { c_.brightness=cfg.brightness; c_.sleepAfter_s=cfg.sleepAfter_s; c_.colIris=cfg.colIris; }
 
   Mood mood() const { return st_; }
   float brightness() const;      // 0..1, für die Display-Helligkeit

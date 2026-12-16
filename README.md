@@ -46,12 +46,30 @@ Bewegen oder Berühren weckt es auf. Die Zs verschwinden sofort, die Augen öffn
 
 ### Was beim Start passieren soll
 
-1. Display wird kurz **rot, grün, blau**.
-2. Ein **weißer Ring** am Rand mit einem **roten Punkt oben**.
-   - Ring rundherum gleichmäßig = Display-Offset stimmt.
-   - Roter Punkt zeigt, wo das Board „oben“ hat. Wenn der Stern später anders herum sitzt:
-     im Serial Monitor `r2` tippen (oder `r1`, `r3`) und die passende Zahl in `include/board.h` bei `SCREEN_ROTATION` eintragen.
-3. Dann erscheint das Auge.
+1. Das Starheart-Logo erscheint auf schwarzem Grund und blendet nach rund 1,2 Sekunden aus.
+2. Die Augen erscheinen in der in `include/board.h` gewählten Ausrichtung. Bei Bedarf mit `r0` bis `r3` testen.
+
+### Einstellungen und microSD
+
+Die Einstellungen werden im internen Flash gespeichert, sobald das Menü verlassen wird. Keine SD-Karte notwendig.
+
+- Touch: auf den wachen Augen 2 Sekunden halten und loslassen. Im Menü links tippen = weiter, rechts = ändern, unten = speichern und zurück. Kurzes Halten (700–1999 ms) bleibt Kuscheln.
+- BOOT-Taste: im laufenden Betrieb mindestens 650 ms halten und loslassen, um das Menü zu öffnen. Kurz drücken = weiter, halten = Wert ändern. Bei **EXIT** halten = speichern und zurück. Beim Einschalten/Reset nicht gedrückt halten.
+- Serial Monitor: `m` öffnen/schließen, `n` weiter, `+` ändern.
+- Helligkeit: 25/45/65/85/100%; Schlaf-Timer: 15/45/120/300 Sekunden; Augenfarbe: Sapphire/Ice Blue/Violet/Jade; Vibration an/aus; Boot: Auto/Built In/Off; SD-Status.
+
+**8 GB microSD:** FAT32 (MS-DOS FAT), Master Boot Record (MBR). Formatieren löscht vorhandene Daten. Die Karte bei ausgeschaltetem Gerät einsetzen. Die Firmware greift nur beim Start auf die Karte zu. Die normalen Augen und Gesten bleiben live gerendert, auch ohne Karte.
+
+**Eigene Bootanimation:** Standardmäßig läuft das integrierte blaue Logo. In der Einstellung Auto wird eine gültige Datei `boot.raw` im Hauptverzeichnis der Karte bevorzugt. Built In ignoriert die Datei, Off überspringt die Animation. Die Datei enthält maximal 60 unkomprimierte 224 × 224 RGB565-LE-Frames bei ca. 15 FPS (max. 4 Sekunden bzw. ca. 6 MB); kein Header oder Audio. Schwarz passt zum OLED.
+
+Mit FFmpeg und Python 3 auf dem Mac erstellen:
+
+```bash
+brew install ffmpeg
+python3 tools/make_boot.py mein-video.mp4 boot.raw
+```
+
+Danach `boot.raw` auf die SD-Karte kopieren und neu starten. Fehlende/ungültige Dateien werden ignoriert. Ein Lesefehler während der Animation beendet sie, ohne die Augen zu blockieren. Der SD-Status zeigt die beim Start erkannte Karte bzw. Datei an, nicht Hotplug.
 
 ### Testbefehle im Serial Monitor
 
