@@ -57,50 +57,86 @@ static Rect unite(const Rect &a, const Rect &b) {
 }
 
 // ---------- Zeichnen auf beiden Prozessorkernen ----------
-static Rect s_job;
+// Gezeichnet wird zeilenweise in Augen-Koordinaten; wohin ein Pixel im Bildpuffer
+// muss, hängt von der Drehung ab (Startpunkt + Schrittweite pro Pixel).
+static Rect s_phys, s_log;                    // aktueller Auftrag: Display- und Augen-Rechteck
 static int s_split;
 static SemaphoreHandle_t s_go, s_done;
 
-static void renderRows(const Rect &r, int ya, int yb) {
-  const int w = r.x1 - r.x0 + 1;
-  for (int y = ya; y <= yb; y++) {
-    uint16_t *row = fb + (y - r.y0) * w;
-    for (int x = r.x0; x <= r.x1; x++) {
-      int lx, ly; physToLog(x, y, lx, ly);
-      row[x - r.x0] = eye.shade(lx, ly);
+static Rect toLog(const Rect &r) {
+  int ax, ay, bx, by;
+  physToLog(r.x0, r.y0, ax, ay); physToLog(r.x1, r.y1, bx, by);
+  return {(int16_t)min(ax, bx), (int16_t)min(ay, by), (int16_t)max(ax, bx), (int16_t)max(ay, by)};
+}
+static void renderRows(int ya, int yb) {
+  const Rect &pr = s_phys, &lr = s_log;
+  const int w = pr.x1 - pr.x0 + 1;
+  for (int ly = ya; ly <= yb; ly++) {
+    int px, py; logToPhys(lr.x0, ly, px, py);
+    uint16_t *out = fb + (py - pr.y0) * w + (px - pr.x0);
+    int step;
+    switch (rot & 3) {
+      case 0: step = 1; break;
+      case 1: step = w; break;
+      case 2: step = -1; break;
+      default: step = -w; break;
     }
+    eye.renderRow(ly, lr.x0, lr.x1, out, step);
   }
 }
 static void workerTask(void *) {
   for (;;) {
     xSemaphoreTake(s_go, portMAX_DELAY);
-    renderRows(s_job, s_split, s_job.y1);
+    renderRows(s_split, s_log.y1);
     xSemaphoreGive(s_done);
   }
 }
-static Rect s_prev = {0, 0, -1, -1};
-static uint32_t s_lastKey = 0;
-static bool s_force = true;                  // nach Drehung/Aufwachen: sicher neu zeichnen
-static uint32_t s_tRender = 0, s_tPush = 0;  // Zeitmessung (µs, Summe seit letzter Ausgabe)
-// Gibt true zurück, wenn wirklich gezeichnet wurde.
-static bool drawFrame() {
-  eye.prepare();
-  uint32_t key = eye.visualKey();
-  if (!s_force && key == s_lastKey) return false;   // nichts bewegt sich: Bild bleibt stehen
-  s_lastKey = key; s_force = false;
+static uint32_t s_tRender = 0, s_tPush = 0, s_pixels = 0;   // Messung seit letzter Ausgabe
+// Ein Rechteck (Augen-Koordinaten) zeichnen und ans Display schicken
+static void drawRect(const Rect &logical) {
+  if (logical.empty()) return;
   uint32_t t0 = micros();
-  Rect now = toPhys(eye.contentRect());
-  Rect r = unite(now, s_prev);              // auch das alte Gebiet überschreiben (Reste löschen)
-  s_prev = now;
-  s_job = r;
-  s_split = r.y0 + ((r.y1 - r.y0 + 1) / 2);
+  s_phys = toPhys(logical);                  // auf gerade Kanten erweitert (AMOLED will das)
+  s_log = toLog(s_phys);
+  s_split = s_log.y0 + (s_log.y1 - s_log.y0 + 1) / 2;
   xSemaphoreGive(s_go);                      // Kern 0: untere Hälfte
-  renderRows(r, r.y0, s_split - 1);          // Kern 1: obere Hälfte
+  renderRows(s_log.y0, s_split - 1);         // Kern 1: obere Hälfte
   xSemaphoreTake(s_done, portMAX_DELAY);
   uint32_t t1 = micros();
-  disp::push(r.x0, r.y0, r.x1 - r.x0 + 1, r.y1 - r.y0 + 1, fb);
-  s_tRender += t1 - t0; s_tPush += micros() - t1;
-  return true;
+  int w = s_phys.x1 - s_phys.x0 + 1, h = s_phys.y1 - s_phys.y0 + 1;
+  disp::push(s_phys.x0, s_phys.y0, w, h, fb);
+  s_tRender += t1 - t0; s_tPush += micros() - t1; s_pixels += w * h;
+}
+
+static Rect s_prevFull = {0, 0, -1, -1}, s_prevOv[2] = {{0, 0, -1, -1}, {0, 0, -1, -1}}, s_prevZ = {0, 0, -1, -1};
+static uint32_t s_kShape = 0, s_kOv = 0, s_kZ = 0;
+static bool s_force = true;                  // nach Drehung/Aufwachen: sicher alles neu
+// Zeichnet nur, was sich verändert hat. Gibt true zurück, wenn etwas gezeichnet wurde.
+static bool drawFrame() {
+  eye.prepare();
+  uint32_t kShape = eye.shapeKey(), kOv = eye.overlayKey(), kZ = eye.zKey();
+  Rect ov[2] = {eye.overlayRect(0), eye.overlayRect(1)}, z = eye.zRect();
+  bool drew = false;
+  if (s_force || kShape != s_kShape) {
+    // Lider/Stimmung geändert: ganzes Bild (plus altes Gebiet, damit keine Reste bleiben)
+    Rect now = unite(eye.contentRect(), z);
+    drawRect(unite(now, s_prevFull));
+    s_prevFull = now;
+    drew = true;
+  } else {
+    if (kOv != s_kOv) {                      // nur Blick/Pupille/Herz/Spirale
+      for (int e = 0; e < 2; e++) drawRect(unite(ov[e], s_prevOv[e]));
+      drew = true;
+    }
+    if (kZ != s_kZ) {                        // nur die Schlaf-Zs
+      drawRect(unite(z, s_prevZ));
+      s_prevFull = unite(s_prevFull, z);
+      drew = true;
+    }
+  }
+  s_prevOv[0] = ov[0]; s_prevOv[1] = ov[1]; s_prevZ = z;
+  s_kShape = kShape; s_kOv = kOv; s_kZ = kZ; s_force = false;
+  return drew;
 }
 
 // ---------- Eingaben ----------
@@ -183,7 +219,7 @@ static void handleSerial() {
   while (Serial.available()) {
     char c = Serial.read();
     if (last == 'r' && c >= '0' && c <= '3') {
-      rot = c - '0'; disp::fill(0); s_prev = {0, 0, -1, -1}; s_force = true;
+      rot = c - '0'; disp::fill(0); s_prevFull = {0, 0, -1, -1}; s_force = true;
       Serial.printf("Drehung = %d (in board.h als SCREEN_ROTATION eintragen)\n", rot);
     } else if (c == 't') eye.tap();
     else if (c == 's') eye.shake();
@@ -212,6 +248,9 @@ void setup() {
   Serial.printf("Touch: %s | Bewegungssensor: %s | PSRAM frei: %u kB\n",
                 hasTouch ? "ok" : "FEHLT", hasImu ? "ok" : "FEHLT", (unsigned)(ESP.getFreePsram() / 1024));
 
+  uint32_t tSpr = millis();
+  bool spr = eye.buildSprites();
+  Serial.printf("Teile vorberechnet: %s (%lu ms)\n", spr ? "ok" : "FEHLER, langsamer Modus", millis() - tSpr);
   fb = (uint16_t *)heap_caps_malloc(LCD_W * LCD_H * 2, MALLOC_CAP_SPIRAM);
   if (!fb) Serial.println("FEHLER: kein PSRAM fuer den Bildpuffer");
   s_go = xSemaphoreCreateBinary();
@@ -232,8 +271,15 @@ void loop() {
   if (dt > 0.05f) dt = 0.05f;
 
   handleSerial();
-  handleTouch();
-  handleImu(dt);
+  // Touch und Bewegungssensor 50x pro Sekunde lesen (reicht, und entlastet den I2C-Bus)
+  static uint32_t lastIn = 0;
+  if (millis() - lastIn >= 20) {
+    float dIn = lastIn ? (millis() - lastIn) / 1000.0f : 0.02f;
+    if (dIn > 0.1f) dIn = 0.1f;
+    lastIn = millis();
+    handleTouch();
+    handleImu(dIn);
+  }
 
   // Lange geschlafen -> Display ganz aus (spart Akku). Bewegung/Berührung weckt.
   if (eye.mood() == Mood::SLEEP) {
@@ -264,9 +310,10 @@ void loop() {
   if (millis() - statT > 5000) {
     if (statT) {
       float n = frames ? frames : 1;
-      Serial.printf("%.1f Bilder/s | zeichnen %.1f ms, senden %.1f ms pro Bild | %s\n",
-                    frames / 5.0f, s_tRender / n / 1000.0f, s_tPush / n / 1000.0f, moodName(eye.mood()));
+      Serial.printf("%.1f Bilder/s | zeichnen %.1f ms, senden %.1f ms, %u Pixel pro Bild | %s\n",
+                    frames / 5.0f, s_tRender / n / 1000.0f, s_tPush / n / 1000.0f,
+                    (unsigned)(s_pixels / n), moodName(eye.mood()));
     }
-    statT = millis(); frames = 0; s_tRender = s_tPush = 0;
+    statT = millis(); frames = 0; s_tRender = s_tPush = s_pixels = 0;
   }
 }

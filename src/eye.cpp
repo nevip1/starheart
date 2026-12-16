@@ -4,6 +4,14 @@
 // keinen Bildspeicher und kann direkt in Streifen ans Display gehen.
 #include "eye.h"
 #include <math.h>
+#include <stdlib.h>
+#ifdef ESP_PLATFORM
+#include <esp_heap_caps.h>
+// große Masken ins PSRAM (8 MB), nicht in den knappen internen Speicher
+static uint8_t *bigAlloc(size_t n) { return (uint8_t *)heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); }
+#else
+static uint8_t *bigAlloc(size_t n) { return (uint8_t *)malloc(n); }
+#endif
 
 static const float PI_F = 3.14159265f;
 static const float CX = 233.0f;   // Mitte des 466er Displays
@@ -22,6 +30,11 @@ const char *moodName(Mood m) {
 
 static inline float clamp01(float v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
 static inline float ease(float v, float t, float k, float dt) { return v + (t - v) * (1.0f - expf(-k * dt)); }
+// wie ease, rastet aber ein, wenn das Ziel fast erreicht ist -> Bild steht danach wirklich still
+static inline float easeSnap(float v, float t, float k, float dt, float eps = .0015f) {
+  v = ease(v, t, k, dt);
+  return fabsf(v - t) < eps ? t : v;
+}
 static inline void mix3(float *c, const float *o, float a) {
   c[0] += (o[0] - c[0]) * a; c[1] += (o[1] - c[1]) * a; c[2] += (o[2] - c[2]) * a;
 }
@@ -99,12 +112,12 @@ static inline uint32_t hmix(uint32_t h, float v, float q) {
 }
 uint32_t Eye::visualKey() const {
   uint32_t h = 2166136261u;
-  h = hmix(h, gx_, 128); h = hmix(h, gy_, 128);
-  h = hmix(h, lid_, 512); h = hmix(h, low_, 512); h = hmix(h, heart_, 512);
-  h = hmix(h, dz_, 512); h = hmix(h, mad_, 512); h = hmix(h, (float)st_, 1);
-  if (dz_ > .05f) h = hmix(h, spin_, 128);
-  if (heart_ > .02f) h = hmix(h, sinf(stT_ * 12), 128);
-  for (auto &z : zs_) if (z.on) h = hmix(h, z.t, 128);
+  h = hmix(h, gx_, 8192); h = hmix(h, gy_, 8192);
+  h = hmix(h, lid_, 8192); h = hmix(h, low_, 8192); h = hmix(h, heart_, 8192);
+  h = hmix(h, dz_, 8192); h = hmix(h, mad_, 8192); h = hmix(h, (float)st_, 1);
+  if (dz_ > .05f) h = hmix(h, fmodf(spin_, 2 * PI_F), 8192);
+  if (heart_ > .02f) h = hmix(h, sinf(stT_ * 12), 8192);
+  for (auto &z : zs_) if (z.on) h = hmix(h, z.t, 8192);
   return h;
 }
 
@@ -148,7 +161,7 @@ void Eye::update(float dt) {
   else if (st_ == Mood::SLEEPY) { tx_ = 0; ty_ = .35f; }
   else { tx_ = 0; ty_ = 0; }
   float k = tiltOn_ ? 10 : 14;
-  gx_ = ease(gx_, tx_, k, dt); gy_ = ease(gy_, ty_, k, dt);
+  gx_ = easeSnap(gx_, tx_, k, dt); gy_ = easeSnap(gy_, ty_, k, dt);
 
   // Blinzeln
   blinkT_ += dt; float blink = 0;
@@ -160,11 +173,11 @@ void Eye::update(float dt) {
              : st_ == Mood::SLEEP  ? 1.0f
              : st_ == Mood::DIZZY  ? .12f
              : st_ == Mood::MAD    ? .30f : 0.0f;
-  lid_ = fmaxf(ease(lid_, lidT, st_ == Mood::SLEEP ? 2.2f : 9, dt), blink);
-  low_ = ease(low_, st_ == Mood::LOVE ? .38f : 0, 10, dt);
-  heart_ = ease(heart_, st_ == Mood::LOVE ? 1 : 0, 12, dt);
-  dz_ = ease(dz_, st_ == Mood::DIZZY ? 1 : 0, 8, dt); spin_ += dt * (4 + 6 * dz_);
-  mad_ = ease(mad_, st_ == Mood::MAD ? 1 : 0, 10, dt);
+  lid_ = fmaxf(easeSnap(lid_, lidT, st_ == Mood::SLEEP ? 2.2f : 9, dt), blink);
+  low_ = easeSnap(low_, st_ == Mood::LOVE ? .38f : 0, 10, dt);
+  heart_ = easeSnap(heart_, st_ == Mood::LOVE ? 1 : 0, 12, dt);
+  dz_ = easeSnap(dz_, st_ == Mood::DIZZY ? 1 : 0, 8, dt); spin_ += dt * (4 + 6 * dz_);
+  mad_ = easeSnap(mad_, st_ == Mood::MAD ? 1 : 0, 10, dt);
   dim_ = ease(dim_, st_ == Mood::SLEEP ? .25f : 1, 1.5f, dt);
 
   // Schlaf-Zs
@@ -190,7 +203,7 @@ void Eye::prepare() {
   p.lowOn = low_ > .01f; p.lowY0 = ly + 40; p.lowYc = ly - 60 * low_;
 
   p.heartOn = heart_ > .02f;
-  float s = p.pr * (.7f + .5f * heart_) * (1 + .06f * sinf(stT_ * 12));
+  float s = heartScale();
   p.hcx = p.ix; p.htipY = p.iy + p.pr * .1f + .9f * s; p.hk = 1.6f * s;
   p.heartA = clamp01(heart_ * 1.5f) * (1 - dz_);
   p.spiralOn = dz_ > .05f; p.spiralA = dz_; p.spin = spin_;
@@ -212,6 +225,214 @@ void Eye::prepare() {
   for (int i = 0; i < 16; i++) irisD_[i] = to565(p.iris, i & 3, i >> 2);
   zAny_ = false;
   for (auto &z : zs_) zAny_ |= z.on;
+
+  // für den schnellen Zeichner: Irismitte je Auge, aktuelle Teile auswählen
+  for (int e = 0; e < 2; e++) {
+    float side = e ? 1.f : -1.f;
+    af_[e] = p.ix + side * (p.rx + 6) - side * .29f * p.rx - .5f;
+    ax_[e] = (int16_t)lrintf(af_[e]);
+  }
+  ayf_ = p.iy - .5f; ay_ = (int16_t)lrintf(ayf_);
+  prr_ = p.pr * (1 - heart_);
+  float wcol[3] = {p.white[0], p.white[1], p.white[2]};
+  for (int i = 0; i < 16; i++) pupilD_[i] = to565(wcol, i & 3, i >> 2);
+  curSpiral_ = nullptr; curHeart_ = nullptr;
+  if (sprites_ && p.spiralOn) {
+    float a = fmodf(p.spin, 2 * PI_F); if (a < 0) a += 2 * PI_F;
+    int k = (int)(a / (2 * PI_F) * SPIRAL_STEPS + .5f) % SPIRAL_STEPS;
+    curSpiral_ = &spiral_[k];
+  }
+  if (sprites_ && p.heartOn) {
+    int k = (int)lrintf((s - heartS0_) / (heartS1_ - heartS0_) * (HEART_SIZES - 1));
+    if (k < 0) k = 0;
+    if (k >= HEART_SIZES) k = HEART_SIZES - 1;
+    curHeart_ = &heartM_[k];
+  }
+}
+
+float Eye::heartScale() const {
+  float pr = c_.pupilRadius * (st_ == Mood::SLEEPY ? 1.15f : 1.0f) * (1 - .2f * mad_);
+  return pr * (.7f + .5f * heart_) * (1 + .06f * sinf(stT_ * 12));
+}
+
+// ---------------- vorberechnete Teile ----------------
+// Spirale (schwindelig) in 32 Drehstufen und Herz (verliebt) in 20 Größen,
+// jeweils als Deckkraft-Maske um die Irismitte. Kostet beim Start ~1 s und ~1 MB PSRAM.
+bool Eye::buildSprites() {
+  const float R = (float)c_.irisRadius, pr0 = (float)c_.pupilRadius;
+  // Spirale
+  const float rMax = .85f * R + 7;
+  const int M = (int)ceilf(rMax) + 1, W = 2 * M + 1;
+  const float kr = .85f * R / (6 * PI_F);
+  for (int k = 0; k < SPIRAL_STEPS; k++) {
+    uint8_t *a = bigAlloc(W * W);
+    if (!a) return false;
+    float spin = 2 * PI_F * k / SPIRAL_STEPS;
+    for (int dy = -M; dy <= M; dy++)
+      for (int dx = -M; dx <= M; dx++) {
+        float d = sqrtf((float)(dx * dx + dy * dy)), v = 0;
+        if (d < rMax) {
+          float ang = atan2f((float)dy, (float)dx) - spin;
+          ang = fmodf(ang, 2 * PI_F); if (ang < 0) ang += 2 * PI_F;
+          float best = 1e9f;
+          for (int n = 0; n < 3; n++) { float dd = fabsf(d - kr * (ang + 2 * PI_F * n)); if (dd < best) best = dd; }
+          v = clamp01(.5f - (best - 3.5f));
+        }
+        a[(dy + M) * W + (dx + M)] = (uint8_t)lrintf(v * 255);
+      }
+    spiral_[k] = {(int16_t)-M, (int16_t)-M, (int16_t)W, (int16_t)W, a};
+  }
+  // Herz: Größe s pulsiert zwischen s0 und s1
+  heartS0_ = pr0 * .7f * .94f; heartS1_ = pr0 * 1.2f * 1.06f;
+  for (int k = 0; k < HEART_SIZES; k++) {
+    float s = heartS0_ + (heartS1_ - heartS0_) * k / (HEART_SIZES - 1), hk = 1.6f * s;
+    float tip = .1f * pr0 + .9f * s;                    // Herzspitze unter der Irismitte
+    int x0 = -(int)ceilf(.61f * hk + 2), x1 = -x0;
+    int y0 = (int)floorf(tip - 1.11f * hk - 2), y1 = (int)ceilf(tip + 2);
+    int w = x1 - x0 + 1, h = y1 - y0 + 1;
+    uint8_t *a = bigAlloc(w * h);
+    if (!a) return false;
+    for (int dy = y0; dy <= y1; dy++)
+      for (int dx = x0; dx <= x1; dx++) {
+        float sd = sdHeart(dx / hk, (tip - dy) / hk) * hk;
+        a[(dy - y0) * w + (dx - x0)] = (uint8_t)lrintf(clamp01(.5f - sd) * 255);
+      }
+    heartM_[k] = {(int16_t)x0, (int16_t)y0, (int16_t)w, (int16_t)h, a};
+  }
+  sprites_ = true;
+  return true;
+}
+
+template <class MK> static inline uint8_t maskAt(const MK *mp, int dx, int dy) {
+  const MK &m = *mp;
+  unsigned u = (unsigned)(dx - m.x0), v = (unsigned)(dy - m.y0);
+  if (u >= (unsigned)m.w || v >= (unsigned)m.h) return 0;
+  return m.a[v * m.w + u];
+}
+
+uint32_t Eye::shapeKey() const {
+  uint32_t h = 2166136261u;
+  h = hmix(h, lid_, 8192); h = hmix(h, low_, 8192); h = hmix(h, mad_, 8192);
+  h = hmix(h, (float)st_, 1); h = hmix(h, sprites_ ? 1.f : 0.f, 1);
+  return h;
+}
+uint32_t Eye::overlayKey() const {
+  uint32_t h = 2166136261u;
+  h = hmix(h, gx_, 8192); h = hmix(h, gy_, 8192); h = hmix(h, heart_, 8192); h = hmix(h, dz_, 8192);
+  if (dz_ > .05f) h = hmix(h, fmodf(spin_, 2 * PI_F), 8192);
+  if (heart_ > .02f) h = hmix(h, sinf(stT_ * 12), 8192);
+  return h;
+}
+uint32_t Eye::zKey() const {
+  uint32_t h = 2166136261u;
+  for (auto &z : zs_) if (z.on) { h = hmix(h, z.t, 8192); h = hmix(h, z.s, 64); }
+  return h;
+}
+Rect Eye::zRect() const {
+  Rect r = {0, 0, -1, -1};
+  for (auto &z : zs_) if (z.on) {
+    float sz = z.s + z.t * 8, zx = z.x + z.t * 22 + sinf(z.t * 3) * 8, zy = z.y - z.t * 30;
+    Rect q = {(int16_t)(zx - 4), (int16_t)(zy - sz * .55f - 4), (int16_t)(zx + sz * .55f + 4), (int16_t)(zy + 4)};
+    if (r.empty()) r = q;
+    else {
+      if (q.x0 < r.x0) r.x0 = q.x0;
+      if (q.y0 < r.y0) r.y0 = q.y0;
+      if (q.x1 > r.x1) r.x1 = q.x1;
+      if (q.y1 > r.y1) r.y1 = q.y1;
+    }
+  }
+  if (!r.empty()) {
+    if (r.x0 < 0) r.x0 = 0;
+    if (r.y0 < 0) r.y0 = 0;
+    if (r.x1 > 465) r.x1 = 465;
+    if (r.y1 > 465) r.y1 = 465;
+  }
+  return r;
+}
+
+Rect Eye::overlayRect(int e) const {
+  int ext = (int)ceilf(prr_) + 3;
+  int x0 = -ext, y0 = -ext, x1 = ext, y1 = ext;
+  const Mask *ms[2] = {curSpiral_, curHeart_};
+  for (const Mask *m : ms) if (m) {
+    if (m->x0 - 1 < x0) x0 = m->x0 - 1;
+    if (m->y0 - 1 < y0) y0 = m->y0 - 1;
+    if (m->x0 + m->w + 1 > x1) x1 = m->x0 + m->w + 1;
+    if (m->y0 + m->h + 1 > y1) y1 = m->y0 + m->h + 1;
+  }
+  if (!sprites_) {                                     // ohne Teile: wie früher großzügig
+    int b = (int)ceilf(fmaxf(p_.R + 7, 2 * p_.hk)) + 2;
+    x0 = y0 = -b; x1 = y1 = b;
+  }
+  Rect r = {(int16_t)(ax_[e] + x0), (int16_t)(ay_ + y0), (int16_t)(ax_[e] + x1), (int16_t)(ay_ + y1)};
+  if (r.x0 < 0) r.x0 = 0;
+  if (r.y0 < 0) r.y0 = 0;
+  if (r.x1 > 465) r.x1 = 465;
+  if (r.y1 > 465) r.y1 = 465;
+  return r;
+}
+
+// Schneller Zeichner: gleiches Ergebnis wie shade(), aber ohne teure Rechnungen
+// (Spirale/Herz aus den Masken, Pupille, Lider und Augenrand mit Abkürzungen).
+void Eye::renderRow(int y, int x0, int x1, uint16_t *out, int step) const {
+  const Pre &p = p_;
+  if (!sprites_ || p.lineOn || zAny_) {                // Schlaf-Bild: selten, langsamer Weg reicht
+    for (int x = x0; x <= x1; x++, out += step) *out = shade(x, y);
+    return;
+  }
+  const float py = y + .5f;
+  const float prIn = prr_ - .5f, prIn2 = prIn > 0 ? prIn * prIn : -1.f, prOut2 = (prr_ + .5f) * (prr_ + .5f);
+  const bool pupilOn = p.pupilA > 0 && heart_ < .999f;
+  const bool pupilFlat = pupilOn && p.pupilA >= 1 && !curSpiral_ && !curHeart_;
+  const float fy = y - ayf_, fy2 = fy * fy;
+  const int dy = y - ay_;
+  const int ybase = (y & 3) * 4;
+  for (int x = x0; x <= x1; x++, out += step) {
+    const int e = x >= 233;
+    const Span &sp = spans_[y][e];
+    if (x < sp.o0 || x > sp.o1) { *out = 0; continue; }
+    const float yl = ylid_[x];
+    if (py <= yl - .5f) { *out = 0; continue; }
+    float lc = yl - py + .5f; if (lc < 0) lc = 0;
+    if (p.lowOn) {
+      float l2 = py - ylow_[x] + .5f;
+      if (l2 >= 1) { *out = 0; continue; }
+      if (l2 > lc) lc = l2;
+    }
+    float eyeCov = 1;
+    if (x < sp.i0 || x > sp.i1) {                      // Augenrand: weiche Kante
+      float side = e ? 1.f : -1.f;
+      float dx = x + .5f - side * (p.rx + 6) - p.ox, dyy = py - p.oy;
+      float ex = (.9553365f * dx + side * .2955202f * dyy) * p.irx;
+      float ey = (.9553365f * dyy - side * .2955202f * dx) * p.iry;
+      float e2 = ex * ex + ey * ey;
+      if (e2 >= p.eOut2) { *out = 0; continue; }
+      if (e2 > p.eIn2) {
+        float ee = sqrtf(e2), gxx = ex * p.irx, gyy = ey * p.iry;
+        eyeCov = clamp01(.5f - (ee - 1) / (sqrtf(gxx * gxx + gyy * gyy) / ee));
+      }
+    }
+    // Pupille (genau gerechnet), Spirale und Herz (aus Masken)
+    float pc = 0;
+    if (pupilOn) {
+      float fx = x - af_[e], d2 = fx * fx + fy2;
+      if (d2 < prOut2) pc = d2 <= prIn2 ? 1.f : clamp01(prr_ - sqrtf(d2) + .5f);
+    }
+    const int dx = x - ax_[e];
+    uint8_t sa = curSpiral_ ? maskAt(curSpiral_, dx, dy) : 0;
+    uint8_t ha = curHeart_ ? maskAt(curHeart_, dx, dy) : 0;
+    if (lc == 0 && eyeCov == 1) {
+      if (pc == 0 && !sa && !ha) { *out = irisD_[ybase + (x & 3)]; continue; }
+      if (pc == 1 && pupilFlat)  { *out = pupilD_[ybase + (x & 3)]; continue; }
+    }
+    float col[3] = {p.iris[0], p.iris[1], p.iris[2]};
+    if (sa) mix3(col, p.white, sa * (1 / 255.f) * p.spiralA);
+    if (pc > 0) mix3(col, p.white, pc * p.pupilA);
+    if (ha) mix3(col, p.heartC, ha * (1 / 255.f) * p.heartA);
+    float keep = (1 - lc) * eyeCov;
+    col[0] *= keep; col[1] *= keep; col[2] *= keep;
+    *out = to565(col, x, y);
+  }
 }
 
 Rect Eye::contentRect() const {

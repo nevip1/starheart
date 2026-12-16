@@ -35,6 +35,17 @@ public:
   void prepare();
   // Fingerabdruck des Bildes: gleich = nichts hat sich bewegt, Neuzeichnen unnötig
   uint32_t visualKey() const;
+  // Fingerabdrücke einzelner Bildteile (gleich = dieser Teil hat sich nicht verändert):
+  uint32_t shapeKey() const;     // Lider, Stimmung -> ändert sich: alles neu zeichnen
+  uint32_t overlayKey() const;   // Blick, Pupille, Herz, Spirale -> nur overlayRect()
+  uint32_t zKey() const;         // Schlaf-Zs -> nur zRect()
+  Rect zRect() const;
+  // Bereich um Pupille/Herz/Spirale eines Auges (0 = links, 1 = rechts)
+  Rect overlayRect(int eye) const;
+  // Schnell: eine Zeile (logische Koordinaten x0..x1) zeichnen; out[k*step] = Pixel k
+  void renderRow(int y, int x0, int x1, uint16_t *out, int step) const;
+  // Vorberechnete Teile anlegen (Spirale, Herz). Einmal beim Start aufrufen.
+  bool buildSprites();
 
 private:
   void setMood(Mood m);
@@ -68,4 +79,19 @@ private:
   float ylid_[466], ylow_[466];             // Ober-/Unterlid-Höhe pro Spalte
   uint16_t irisD_[16];                      // Irisfarbe fertig gedithert (4x4)
   bool zAny_ = false;
+
+  // --- vorberechnete Teile ---
+  struct Mask { int16_t x0, y0, w, h; uint8_t *a; };   // Deckkraft 0..255, relativ zur Irismitte
+  static const int SPIRAL_STEPS = 32, HEART_SIZES = 20;
+  Mask spiral_[SPIRAL_STEPS] = {};
+  Mask heartM_[HEART_SIZES] = {};
+  float heartS0_ = 0, heartS1_ = 1;
+  bool sprites_ = false;
+  // pro Bild
+  int16_t ax_[2] = {0, 0}, ay_ = 0;                    // Irismitte (gerundet) je Auge
+  float af_[2] = {0, 0}, ayf_ = 0;                     // Irismitte (genau) je Auge
+  const Mask *curSpiral_ = nullptr, *curHeart_ = nullptr;
+  float prr_ = 0;                                      // aktueller Pupillenradius
+  uint16_t pupilD_[16];
+  float heartScale() const;
 };

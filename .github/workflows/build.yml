@@ -20,6 +20,8 @@ jobs:
           mkdir -p out
           g++ -O2 -Wall -Werror -Iinclude -Isrc tools/render_test.cpp src/eye.cpp -o rt
           ./rt out/
+          g++ -O2 -Iinclude -Isrc tools/partial_test.cpp src/eye.cpp -o pt
+          ./pt
       - uses: actions/upload-artifact@v4
         with:
           name: starheart-firmware
