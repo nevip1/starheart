@@ -10,7 +10,7 @@ Komplett offline, kein Konto, keine App.
 |---|---|---|
 | wach | Standard | schaut gelegentlich zur Seite, manchmal auch gleich zur anderen |
 | verliebt | antippen | Herz-Pupille, glückliches Lächeln, kurzes Brummen |
-| aufgeschreckt | schütteln | kurzes Zusammenzucken, dann einer von drei Blickverläufen mit der gewählten Augenfarbe |
+| aufgeschreckt | schütteln | beide Augen schwingen gemeinsam über das Display und federn zur Mitte zurück, in drei Varianten |
 | schwindelig | Taste `d` | Spirale dreht sich |
 | sauer | nach dem Schwindel | Lid mit Knick, schaut beleidigt weg (antippen versöhnt) |
 | müde | nach 45 s Ruhe | schwere Lider |

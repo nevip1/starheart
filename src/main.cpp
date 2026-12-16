@@ -179,7 +179,9 @@ static bool drawFrame() {
   static Eye::Coverage maps[2];
   static int current=0;
   static bool hadMap=false;
-  bool mapped=eye.classify(maps[current]);
+  // Beim Schütteln bewegen sich beide Augen. Zusammenhängende Streifen
+  // erlauben paralleles Senden statt vieler kleiner Kachelaufträge.
+  bool mapped=eye.mood()!=Mood::SHAKE && eye.classify(maps[current]);
   if (!s_force && mapped && hadMap && outline!=oldOutline) {
     drawChanges(maps[current^1],maps[current]);
     s_prevFull=eye.contentRect();

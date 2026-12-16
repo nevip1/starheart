@@ -244,13 +244,30 @@ void Eye::update(float dt) {
   lid_ = easeSnap(lid_, lidT, burst ? 19 : waking_ ? 22 : st_ == Mood::SLEEP ? 2.2f : 9, dt);
   low_ = easeSnap(low_, st_ == Mood::LOVE ? .38f : pose.lower, burst ? 18 : 10, dt);
   // Die Hülle folgt den Pupillen mit etwas Verzögerung.
-  // Nach dem ersten Rückfedern bewegen sich nur die Pupillen weiter.
-  // Dann reichen kleine Ausschnitte für die restliche Animation.
-  float body = burst ? clamp01((.55f-stT_)/.26f) : 1;
-  followX_ = easeSnap(followX_, gx_*body, burst ? 18 : 12, dt);
-  followY_ = easeSnap(followY_, gy_*body, burst ? 18 : 12, dt);
+  followX_ = easeSnap(followX_, gx_, 12, dt);
+  followY_ = easeSnap(followY_, gy_, 12, dt);
   float stretch = .32f*(scale_-1) - .22f*lid_ - .16f*low_ + .06f*fabsf(gy_);
-  flex_ = easeSnap(flex_, stretch*body, burst ? 18 : 16, dt);
+  flex_ = easeSnap(flex_, stretch, 16, dt);
+
+  // Gemeinsame Bewegung im Displayraum. Die Pupillen behalten ihre eigene
+  // Blickrichtung. Zeit statt Bildnummer verhindert Sprünge bei variabler FPS.
+  if (burst) {
+    auto smooth = [](float t) { t=clamp01(t); return t*t*(3-2*t); };
+    float t = stT_;
+    float room = smooth(t/.24f)*smooth((1.91f-t)/.55f);
+    float swing = smooth((t-.05f)/.22f)*smooth((1.84f-t)/1.08f);
+    float phase = 2*PI_F*(2.55f*t-.34f*t*t);
+    float x = sinf(phase), y = cosf(phase*1.35f);
+    if (shakeIndex_ == 1) { x = -cosf(phase); y = sinf(phase*.82f); }
+    if (shakeIndex_ == 2) { x = sinf(phase*.77f); y = -sinf(phase*1.14f); }
+    zoom_ = 1-.17f*room;
+    driftX_ = (shakeIndex_==2 ? 31 : 48)*swing*x;
+    driftY_ = (shakeIndex_==0 ? 39 : 59)*swing*y;
+  } else {
+    driftX_ = easeSnap(driftX_,0,15,dt);
+    driftY_ = easeSnap(driftY_,0,15,dt);
+    zoom_ = easeSnap(zoom_,1,12,dt);
+  }
   heart_ = easeSnap(heart_, st_ == Mood::LOVE ? 1 : 0, 12, dt);
   dz_ = easeSnap(dz_, st_ == Mood::DIZZY ? 1 : 0, 8, dt);
   if (st_ == Mood::DIZZY || dz_ > .05f) {
@@ -268,14 +285,22 @@ void Eye::update(float dt) {
 
 void Eye::prepare() {
   Pre &p = p_;
-  p.ox = CX + 11*followX_; p.oy = CX - 7 + 10*followY_;
+  p.rx = c_.eyeRadiusX * (1-.32f*flex_) * zoom_;
+  p.ry = c_.eyeRadiusY * (1+flex_) * zoom_;
+  p.ox = CX + 11*followX_ + driftX_;
+  p.oy = CX - 7 + 10*followY_ + driftY_;
+  // Die äußere Ellipse muss auch bei diagonalen Ausschlägen in den Kreis passen.
+  if (zoom_ < 1 || driftX_ || driftY_) {
+    float limit = 230-fmaxf(p.rx,p.ry);
+    float dy = p.oy-CX;
+    float room = fmaxf(0,sqrtf(fmaxf(0,limit*limit-dy*dy))-p.rx-6);
+    p.ox = CX + fmaxf(-room,fminf(room,p.ox-CX));
+  }
   p.split = (int)(p.ox+.5f);
-  p.rx = c_.eyeRadiusX * (1-.32f*flex_);
-  p.ry = c_.eyeRadiusY * (1+flex_);
   p.R = (float)c_.irisRadius;
-  p.ix = p.ox + gx_ * c_.gazeRange;
-  p.iy = p.oy + .09f*p.ry + gy_ * c_.gazeRange;
-  p.pr = c_.pupilRadius * scale_ * (st_ == Mood::SLEEPY ? 1.15f : 1.0f) * (1 - .2f * mad_);
+  p.ix = p.ox + gx_ * c_.gazeRange * zoom_;
+  p.iy = p.oy + .09f*p.ry + gy_ * c_.gazeRange * zoom_;
+  p.pr = c_.pupilRadius * zoom_ * scale_ * (st_ == Mood::SLEEPY ? 1.15f : 1.0f) * (1 - .2f * mad_);
   p.irx = 1.0f / p.rx; p.iry = 1.0f / p.ry;
   float m = 1.5f / fminf(p.rx, p.ry);
   p.eIn2 = (1 - m) * (1 - m); p.eOut2 = (1 + m) * (1 + m);
@@ -303,7 +328,7 @@ void Eye::prepare() {
   for (int x = 0; x < 466; x++) {
     float side = x < p.split ? -1.f : 1.f;
     float px = x + .5f - side * (p.rx + 6), dx = px - p.ox;
-    float t = px * (1.0f / 466.0f), bez = 2 * t * (1 - t);
+    float t = (px-driftX_) * (1.0f / 466.0f), bez = 2 * t * (1 - t);
     float yl = p.lidY0 + bez * (p.lidYc - p.lidY0);
     if (p.madDip > 0) { float f = (.5f - .5f * side * dx / p.rx); if (f > 0) yl += p.madDip * f; }
     ylid_[x] = yl;
@@ -444,6 +469,9 @@ bool Eye::classify(Coverage &map) const {
 uint32_t Eye::outlineKey() const {
   uint32_t h = hmix(2166136261u,followX_,16777216);
   h = hmix(h,followY_,16777216);
+  h = hmix(h,driftX_,65536);
+  h = hmix(h,driftY_,65536);
+  h = hmix(h,zoom_,16777216);
   return hmix(h,flex_,16777216);
 }
 uint32_t Eye::shapeKey() const {
@@ -453,7 +481,7 @@ uint32_t Eye::shapeKey() const {
   return h;
 }
 uint32_t Eye::overlayKey() const {
-  uint32_t h = 2166136261u;
+  uint32_t h = outlineKey();
   h = hmix(h, scale_, 8192);
   h = hmix(h, gx_, 8192); h = hmix(h, gy_, 8192); h = hmix(h, mad_, 8192); h = hmix(h, heart_, 8192); h = hmix(h, dz_, 8192);
   if (dz_ > .05f) h = hmix(h, fmodf(spin_, 2 * PI_F), 8192);
@@ -553,18 +581,15 @@ void Eye::renderRow(int y, int x0, int x1, uint16_t *out, int step) const {
   const int turn = curSpiral_ ? ((int)(spin_ * (2 * SPIRAL_STEPS / PI_F) + .5f) / SPIRAL_STEPS) & 3 : 0;
   const bool flat = pupilFlat && lid_ == 0 && !p.lowOn && p.madDip == 0;
   // Innenbereich einer Pupillen-Zeile in drei Farbflächen und zwei AA-Ränder teilen.
-  const Span &span = spans_[y][x0 >= p.split];
-  if (flat && (x0 >= p.split) == (x1 >= p.split) && x0 >= span.i0 && x1 <= span.i1) {
-    const float cx = af_[x0 >= p.split];
-    int x = x0;
+  auto fillInterior = [&](int x, int last, float cx) {
     auto fillTo = [&](int end, const uint16_t *palette) {
-      if (end > x1+1) end = x1+1;
+      if (end > last+1) end = last+1;
       for (; x < end; ++x, out += step) *out = palette[ybase+(x&3)];
     };
     if (fy2 < prOut2) {
       float outer = sqrtf(prOut2-fy2), inner = sqrtf(fmaxf(0,prIn2-fy2));
       auto edgeTo = [&](int end) {
-        for (; x < end && x <= x1; ++x, out += step) {
+        for (; x < end && x <= last; ++x, out += step) {
           float dx=x-cx, a=clamp01(prr_+.5f-sqrtf(dx*dx+fy2));
           float rgb[3] = {p.iris[0],p.iris[1],p.iris[2]};
           mix3(rgb,p.white,a);
@@ -576,20 +601,21 @@ void Eye::renderRow(int y, int x0, int x1, uint16_t *out, int step) const {
       fillTo((int)(cx+inner),pupilD_);
       edgeTo((int)(cx+outer)+1);
     }
-    fillTo(x1+1,irisD_);
-    return;
-  }
+    fillTo(last+1,irisD_);
+  };
   const bool solidSpin = curSpiral_ && p.spiralA == 1 && !curHeart_;
   for (int x = x0; x <= x1; x++, out += step) {
     const int e = x >= p.split;
     const Span &sp = spans_[y][e];
     if (x < sp.o0 || x > sp.o1) { *out = 0; continue; }
     // Bei offenen Augen nur die weichen Ränder einzeln mischen.
-    if (flat &&
-        x >= sp.i0 && x <= sp.i1) {
-      float fx = x - af_[e], d2 = fx * fx + fy2;
-      if (d2 >= prOut2) { *out = irisD_[ybase + (x & 3)]; continue; }
-      if (d2 <= prIn2) { *out = pupilD_[ybase + (x & 3)]; continue; }
+    if (flat && x>=sp.i0 && x<=sp.i1) {
+      int end = sp.i1 < x1 ? sp.i1 : x1;
+      if (!e && end>=p.split) end=p.split-1;
+      fillInterior(x,end,af_[e]);
+      x=end;
+      out-=step; // Schleifenkopf erhöht den Zeiger erneut.
+      continue;
     }
     const float yl = ylid_[x];
     if (py <= yl - .5f) { *out = 0; continue; }

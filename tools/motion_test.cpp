@@ -53,6 +53,7 @@ int main() {
   uint32_t keys[3];
   for (int n=0; n<3; ++n) {
     eye.shake();
+    int minX=466, maxX=0, minY=466, maxY=0;
     for (int i=0; i<120; ++i) {
       if (i==90) eye.shake();
       eye.update(1.f/60);
@@ -60,14 +61,32 @@ int main() {
       if (i<114) assert(eye.mood()==Mood::SHAKE);
       if (i==40) keys[n]=eye.visualKey();
       uint16_t row[466];
-      eye.renderRow(226,0,465,row,1);
-      int blue=0;
-      for (uint16_t v:row) {
-        assert((v>>11)<=3 && ((v>>5)&63)<=15 && (v&31)<=22);
-        if ((v&31)>=21) ++blue;
+      int left=466, right=0, top=466, bottom=0, blue=0;
+      for (int y=0;y<466;++y) {
+        eye.renderRow(y,0,465,row,1);
+        for (int x=0;x<466;++x) {
+          uint16_t v=row[x];
+          if (!v) continue;
+          assert((v>>11)<=3 && ((v>>5)&63)<=15 && (v&31)<=22);
+          if ((v&31)>=21) ++blue;
+          int dx=2*x-465,dy=2*y-465;
+          assert(dx*dx+dy*dy<466*466);
+          if (x<left) left=x;
+          if (x>right) right=x;
+          if (y<top) top=y;
+          if (y>bottom) bottom=y;
+        }
       }
-      assert(blue>50);
+      assert(blue>15000);
+      int cx=(left+right)/2, cy=(top+bottom)/2;
+      if (cx<minX) minX=cx;
+      if (cx>maxX) maxX=cx;
+      if (cy<minY) minY=cy;
+      if (cy>maxY) maxY=cy;
+      if (i==119) assert(cx>=230 && cx<=235 && cy>=223 && cy<=228);
     }
+    printf("Shake %d: %d x %d px travel\n",n+1,maxX-minX,maxY-minY);
+    assert(maxX-minX>45 && maxY-minY>55);
     assert(eye.mood()==Mood::AWAKE);
   }
   assert(keys[0]!=keys[1] && keys[1]!=keys[2] && keys[0]!=keys[2]);
