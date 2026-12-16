@@ -19,6 +19,7 @@
 // ---- I2C: Touch (FT3168/FT6146), IMU (QMI8658), RTC (PCF85063) ----
 #define PIN_I2C_SDA   47
 #define PIN_I2C_SCL   48
+#define PIN_TOUCH_INT 7    // TP_INT über R38, Reset mit dem Display geteilt
 #define I2C_TOUCH   0x38
 #define I2C_IMU     0x6B
 
@@ -37,3 +38,4 @@
 #define IMU_SWAP_XY   0
 #define IMU_FLIP_X    0
 #define IMU_FLIP_Y    0
+

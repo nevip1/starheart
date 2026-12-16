@@ -51,6 +51,23 @@ int main() {
   assert(!detector.update(1710,1.3f,false));
   assert(detector.update(2130,.1f,false)==2);
 
+  // Mehrere Schüttelbewegungen ohne abgetastete Nullpunkte, auch bei
+  // 37 ms Bilddauer. Im Ausfedern ist noch Bewegung oberhalb von 0,45 g.
+  Jolts repeated;
+  uint32_t now=0;
+  for (int pass=0; pass<10; ++pass) {
+    for (int k=0;k<3;++k) {
+      float ax=k==1 ? -1.25f : 1.25f;
+      assert(repeated.update(now,1.25f,false,ax)==(k==2 ? 3u : 0u));
+      now+=111;
+    }
+    for (int i=0;i<50;++i,now+=37) assert(!repeated.update(now,.62f,true));
+    for (int i=0;i<6;++i,now+=37) assert(!repeated.update(now,.62f,false));
+    assert(!repeated.busy());
+  }
+  // Ein einzelner dauerhafter Ausschlag ist keine Schüttelbewegung.
+  for (int i=0;i<40;++i,now+=37) assert(repeated.update(now,1.4f,false,1.4f)!=3);
+
   uint32_t keys[3];
   for (int n=0; n<3; ++n) {
     eye.shake();

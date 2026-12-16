@@ -1,27 +1,32 @@
 #pragma once
 #include <stdint.h>
 
-// Zähle getrennte Spitzen. Ein oder zwei Rucke erst nach einer Pause
-// melden, damit eine Schüttelbewegung nur eine Reaktion erzeugt.
+// Zusammenhängende Bewegungen erkennen, auch wenn zwischen zwei Bildern
+// der Nulldurchgang der Beschleunigung nicht gemessen wurde.
 class Jolts {
-  uint32_t last = 0;
+  uint32_t last = 0, lastMotion = 0;
   unsigned count = 0;
-  float peak = 0;
+  float peak = 0, vx = 0, vy = 0, vz = 0;
   bool high = false, locked = false;
 public:
   float strength() const { return peak; }
   bool busy() const { return locked || count; }
+  bool blocked() const { return locked; }
+  unsigned hits() const { return count; }
 
-  unsigned update(uint32_t now, float jerk, bool playing) {
+  unsigned update(uint32_t now, float jerk, bool playing,
+                  float x=0, float y=0, float z=0) {
     if (playing) {
       count = 0;
       locked = true;
       last = now;
+      if (jerk > .45f) lastMotion = now;
       return 0;
     }
     if (locked) {
-      if (jerk > .45f) last = now;
-      if (now-last < 250) return 0;
+      // Ruhezeit während des Ausfederns mitzählen. Neue Bewegung darf
+      // die Sperre nach dem Ende der Animation nicht wieder verlängern.
+      if (now-lastMotion < 180 && now-last < 180) return 0;
       high = locked = false;
     }
     unsigned result = 0;
@@ -30,10 +35,12 @@ public:
       count = 0;
     }
     if (jerk < .55f) high = false;
-    if (jerk > .9f && !high && (!count || now-last >= 90)) {
+    const bool reversed = high && (x*vx+y*vy+z*vz < -.35f*jerk);
+    if (jerk > .9f && (!high || reversed) && (!count || now-last >= 90)) {
       if (!count || jerk>peak) peak=jerk;
+      vx=x/jerk; vy=y/jerk; vz=z/jerk;
       high = true;
-      last = now;
+      last = lastMotion = now;
       if (++count == 3) {
         count = 0;
         locked = true;

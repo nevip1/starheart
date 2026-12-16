@@ -32,7 +32,9 @@ struct Device {
 static Device panel = {I2C_TOUCH,"Touch",false,0,0,0,0};
 static Device motion = {I2C_IMU,"IMU",false,0,0,0,0};
 static bool bus = false;
-static uint32_t resetAt;
+static uint32_t resetAt, lastTouchAttempt;
+static volatile bool touchPending = false;
+static void ARDUINO_ISR_ATTR touchEdge() { touchPending = true; }
 static bool due(uint32_t now,uint32_t at) { return (int32_t)(now-at)>=0; }
 
 static void startBus() {
@@ -47,6 +49,7 @@ static void failed(Device &d) {
   ++d.errors;
   if (d.streak<6) ++d.streak;
   uint32_t wait=125u << (d.streak-1);
+  if (&d==&panel && d.streak==6) wait=30000;
   d.retry=millis()+wait;
   if (d.streak==1 || d.streak==6)
     Serial.printf("I2C %s 0x%02X Fehler #%u, erneuter Versuch in %u ms\n",
@@ -59,6 +62,7 @@ static void success(Device &d) {
 }
 static void connect(Device &d) {
   if (d.online || !due(millis(),d.retry)) return;
+  if (&d==&panel) lastTouchAttempt=millis();
   d.online = d.addr==I2C_TOUCH ? touch::begin() : imu::begin();
   if (!d.online) failed(d);
 }
@@ -66,10 +70,22 @@ void service() {
   if (!panel.online && !motion.online && due(millis(),resetAt)) {
     if (bus) Wire.end();
     startBus();
+    panel.retry=motion.retry=millis();
   }
-  if (bus) { connect(panel); connect(motion); }
+  if (bus) {
+    connect(motion);
+    // Bei dauerhaft fehlendem Touch nur auf ein neues Signal oder nach
+    // längerer Pause prüfen. Eine funktionierende IMU bleibt aktiv.
+    if (!panel.online && touchPending && panel.streak>=3 && millis()-lastTouchAttempt>=500) {
+      touchPending=false;
+      panel.retry=millis();
+    }
+    connect(panel);
+  }
 }
 void begin() {
+  pinMode(PIN_TOUCH_INT,INPUT_PULLUP);
+  attachInterrupt(digitalPinToInterrupt(PIN_TOUCH_INT),touchEdge,FALLING);
   startBus();
   panel.retry=motion.retry=millis();
   service();
@@ -85,18 +101,29 @@ void report() {
 namespace touch {
 bool begin() {
   uint8_t count;
-  return i2cWrite(I2C_TOUCH,0x00,0x00) && i2cRead(I2C_TOUCH,0x02,&count,1);
+  // Keine Modus-Schreibzugriffe beim Wiederverbinden. TP_RESET ist auch LCD_RESET.
+  return i2cRead(I2C_TOUCH,0x02,&count,1) && (count&15)<=2;
 }
 State read(int16_t &x, int16_t &y) {
-  if (!sensors::panel.online) return State::Error;
+  static bool tracking=false;
+  static uint32_t lastPoll=0;
+  if (!sensors::panel.online) { tracking=false; return State::Error; }
+  // Ein aktiver Finger wird bis zum Loslassen verfolgt. Langsames Polling
+  // im Leerlauf dient als Rückfall für Platinen ohne angeschlossenes TP_INT.
+  if (!tracking && !sensors::touchPending && millis()-lastPoll<100 &&
+      digitalRead(PIN_TOUCH_INT)!=LOW && sensors::panel.reads) return State::Up;
+  sensors::touchPending=false;
+  lastPoll=millis();
   uint8_t b[5];
   // Status und Koordinaten als ein zusammenhängender Registerblock.
   if (!i2cRead(I2C_TOUCH,0x02,b,sizeof(b))) {
+    tracking=false;
     sensors::failed(sensors::panel);
     return State::Error;
   }
   sensors::success(sensors::panel);
-  if (!(b[0]&15)) return State::Up;
+  tracking=(b[0]&15)!=0;
+  if (!tracking) return State::Up;
   x=((b[1]&15)<<8)|b[2]; y=((b[3]&15)<<8)|b[4];
   if (x>=LCD_W || y>=LCD_H) return State::Error;
   return State::Down;

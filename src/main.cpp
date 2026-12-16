@@ -286,10 +286,12 @@ static void handleTouch() {
 }
 
 static float g_ax, g_ay, g_az;                // letzte Messung (für "i")
+static Jolts jolts;
+static unsigned shakeCount = 0;
+static float maxJerk = 0;
 static void handleImu(float dt) {
   static bool init = false;
   static float fx, fy, fz, rx, ry, rz;      // fx = schnell geglättet, rx = Ruhelage (langsam)
-  static Jolts jolts;
   float ax, ay, az;
   static bool tilting = false;
   if (!imu::read(ax, ay, az)) {
@@ -318,8 +320,12 @@ static void handleImu(float dt) {
 
   uint32_t now = millis();
   if (jerk > 0.15f) eye.poke();              // hochgehoben / bewegt: aufwachen
-  unsigned n = jolts.update(now, jerk, eye.mood() == Mood::SHAKE);
-  if (n == 3) eye.shake((jolts.strength()-.9f)/2.1f);
+  if (jerk > maxJerk) maxJerk = jerk;
+  unsigned n = jolts.update(now,jerk,eye.mood()==Mood::SHAKE,jx,jy,jz);
+  if (n == 3) {
+    ++shakeCount;
+    eye.shake((jolts.strength()-.9f)/2.1f);
+  }
   else if (eye.mood()==Mood::SHAKE && jerk>.74f)
     eye.driveShake((jerk-.74f)/2.26f);
   else if (n && eye.mood() == Mood::AWAKE)
@@ -361,7 +367,13 @@ static void handleSerial() {
     else if (c == 's') eye.shake();
     else if (c == 'd') eye.dizzy();
     else if (c == 'z') eye.forceSleepy();
-    else if (c == 'i') { sensors::report(); Serial.printf("IMU ax=%.2f ay=%.2f az=%.2f g | Stimmung: %s\n", g_ax, g_ay, g_az, moodName(eye.mood())); }
+    else if (c == 'i') {
+      sensors::report();
+      Serial.printf("Shakes=%u | hits=%u | %s | peak=%.2f g\n",shakeCount,jolts.hits(),
+                    jolts.blocked()?"busy":"ready",maxJerk);
+      maxJerk=0;
+      Serial.printf("IMU ax=%.2f ay=%.2f az=%.2f g | Stimmung: %s\n", g_ax, g_ay, g_az, moodName(eye.mood()));
+    }
     last = c;
   }
 }
