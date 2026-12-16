@@ -1,5 +1,5 @@
 // Starheart – Firmware V1
-// Auge blinzelt, schaut sich um, folgt der Neigung, Herz beim Antippen,
+// Auge schaut sich um, folgt der Neigung, Herz beim Antippen,
 // schwindelig + danach sauer beim Schütteln, wird müde und schläft ein.
 //
 // Serielle Befehle (VS Code: Stecker-Symbol "Serial Monitor", 115200 Baud):
@@ -142,8 +142,9 @@ static uint32_t s_kShape = 0, s_kOv = 0, s_kZ = 0;
 static bool s_force = true;                  // nach Drehung/Aufwachen: sicher alles neu
 // Zeichnet nur, was sich verändert hat. Gibt true zurück, wenn etwas gezeichnet wurde.
 static bool drawFrame() {
-  eye.prepare();
   uint32_t kShape = eye.shapeKey(), kOv = eye.overlayKey(), kZ = eye.zKey();
+  if (!s_force && kShape == s_kShape && kOv == s_kOv && kZ == s_kZ) return false;
+  eye.prepare();
   Rect ov[2] = {eye.overlayRect(0), eye.overlayRect(1)}, z = eye.zRect();
   bool drew = false;
   static Rect prevLid;
@@ -152,7 +153,7 @@ static bool drawFrame() {
   Rect lid = {};
   bool simple = eye.lidBand(lid);
   if (!s_force && kShape != s_kShape && simple && prevSimple && prevMood == eye.mood()) {
-    // Beim Blinzeln nur den überstrichenen Streifen und bewegte Pupillen senden.
+    // Beim Öffnen der Lider nur den überstrichenen Streifen und bewegte Pupillen senden.
     Rect dirty = unite(lid, prevLid);
     Rect bounds = eye.contentRect();
     dirty.y0 = max(dirty.y0, bounds.y0);
@@ -351,9 +352,10 @@ void loop() {
   if (eye.wantsBuzz()) motor::buzz(eye.mood() == Mood::DIZZY ? 220 : 70);
   motor::update();
 
+  if (lastMood == Mood::SLEEP && eye.mood() != Mood::SLEEP) nextFrame = now;
   if (eye.mood() != lastMood) { lastMood = eye.mood(); Serial.printf("Stimmung: %s\n", moodName(lastMood)); }
 
-  if (screenOff) { delay(100); return; }
+  if (screenOff) { delay(20); return; }
 
   uint8_t b = (uint8_t)(eye.brightness() * 255);
   if (abs((int)b - (int)curBright) > 2) { disp::setBrightness(b); curBright = b; }
@@ -361,7 +363,7 @@ void loop() {
   // Fester Takt, verpasste Termine nicht in einem Schub nachholen.
   static uint32_t peakUs = 0, drawUs = 0, overBudget = 0;
   now = micros();
-  uint32_t frameUs = eye.mood() == Mood::SLEEP ? 100000 : 16667;
+  uint32_t frameUs = eye.mood() == Mood::SLEEP && millis() - sleepSince > 1500 ? 100000 : 16667;
   if (bands[0] && (int32_t)(now - nextFrame) >= 0) {
     nextFrame += frameUs;
     if ((int32_t)(now - nextFrame) >= 0) nextFrame = now + frameUs;

@@ -8,7 +8,7 @@ Komplett offline, kein Konto, keine App.
 
 | Stimmung | Auslöser | Aussehen |
 |---|---|---|
-| wach | Standard | schaut sich um, blinzelt |
+| wach | Standard | schaut gelegentlich zur Seite, manchmal auch gleich zur anderen |
 | verliebt | antippen | Herz-Pupille, glückliches Lächeln, kurzes Brummen |
 | schwindelig | schütteln | Spirale dreht sich |
 | sauer | nach dem Schwindel | Lid mit Knick, schaut beleidigt weg (antippen versöhnt) |
@@ -16,7 +16,7 @@ Komplett offline, kein Konto, keine App.
 | schläft | 8 s später | Auge zu, Zs steigen auf, Display gedimmt |
 
 Neigen lässt das Auge in die Richtung schauen, Finger übers Display ziehen auch.
-Bewegen oder Berühren weckt es auf. Nach 10 Minuten Schlaf geht das Display ganz aus.
+Bewegen oder Berühren weckt es auf. Die Zs verschwinden sofort, die Augen öffnen sich in zwei Schritten und schauen kurz hoch. Nach 10 Minuten Schlaf geht das Display ganz aus.
 
 ## Ordner
 

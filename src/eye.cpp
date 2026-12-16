@@ -75,7 +75,6 @@ static float segDist(float px, float py, float ax, float ay, float bx, float by)
 }
 
 Eye::Eye(const EyeConfig &cfg) : c_(cfg) {
-  nextBlink_ = c_.blinkEvery_s;
   prepare();
   buildSpans();
 }
@@ -121,8 +120,19 @@ uint32_t Eye::visualKey() const {
   return h;
 }
 
-void Eye::setMood(Mood m) { st_ = m; stT_ = 0; }
-void Eye::poke() { idle_ = 0; if (st_ == Mood::SLEEP || st_ == Mood::SLEEPY) setMood(Mood::AWAKE); }
+void Eye::setMood(Mood m) {
+  st_ = m; stT_ = 0;
+  waking_ = looking_ = secondLook_ = false;
+  glanceIn_ = 1.5f;
+  if (m != Mood::SLEEP) for (auto &z : zs_) z.on = false;
+}
+void Eye::poke() {
+  idle_ = 0;
+  if (st_ == Mood::SLEEP || st_ == Mood::SLEEPY) {
+    setMood(Mood::AWAKE);
+    waking_ = true;
+  }
+}
 void Eye::tap() {
   Mood was = st_;
   poke();
@@ -148,37 +158,53 @@ void Eye::update(float dt) {
   if (st_ == Mood::MAD && stT_ > 2.6f) setMood(Mood::AWAKE);
 
   // Blick
-  bool awakeish = st_ == Mood::AWAKE || st_ == Mood::LOVE;
+  if (stT_ >= .72f) waking_ = false;
   if (st_ == Mood::DIZZY) {
     // Sanft auslaufende Kreisbewegung, unabhängig vom zitternden Sensor.
     float strength = clamp01(1 - stT_ / 2.8f);
     tx_ = strength * cosf(spin_);
     ty_ = .9f * strength * sinf(spin_);
-  } else if (tiltOn_ && st_ != Mood::SLEEP && st_ != Mood::MAD) { tx_ = tiltX_; ty_ = tiltY_; }
-  else if (awakeish) {
-    sacT_ -= dt;
-    if (sacT_ <= 0) {
-      sacT_ = 1 + rnd() * 2.2f;
-      float a = rnd() * 2 * PI_F, r = rnd() < .35f ? 0 : .3f + rnd() * .6f;
-      tx_ = cosf(a) * r; ty_ = sinf(a) * r * .8f;
+  } else if (tiltOn_ && st_ != Mood::SLEEP && st_ != Mood::MAD) {
+    tx_ = tiltX_; ty_ = tiltY_;
+    glanceIn_ = 1.8f; looking_ = secondLook_ = false;
+  } else if (st_ == Mood::AWAKE) {
+    // Kurz hochschauen, dann entweder nachsehen oder zur Mitte zurück.
+    glanceIn_ -= dt;
+    if (waking_) {
+      tx_ = 0; ty_ = stT_ < .42f ? -.78f : 0;
+    } else if (glanceIn_ <= 0) {
+      if (secondLook_) {
+        tx_ *= -.82f; ty_ = -.28f;
+        secondLook_ = false; glanceIn_ = .45f + rnd() * .45f;
+      } else if (looking_) {
+        looking_ = false;
+        tx_ = ty_ = 0; glanceIn_ = 2 + rnd() * 3;
+      } else {
+        looking_ = true;
+        tx_ = (rnd() < .5f ? -1 : 1) * (.64f + .3f * rnd());
+        ty_ = -.48f + .8f * rnd();
+        secondLook_ = rnd() < .38f; glanceIn_ = .55f + rnd() * .8f;
+      }
+    } else if (!looking_) {
+      tx_ = ty_ = 0;
     }
-  } else if (st_ == Mood::MAD) { tx_ = madSide_ * .75f; ty_ = .1f; }   // schaut beleidigt weg
+  } else if (st_ == Mood::LOVE) {
+    tx_ = 0; ty_ = stT_ < .22f ? -.55f : stT_ < .38f ? .18f : 0;
+  } else if (st_ == Mood::MAD) {
+    tx_ = madSide_ * (stT_ > 1.25f && stT_ < 1.65f ? -.24f : .85f);
+    ty_ = .1f;
+  }
   else if (st_ == Mood::SLEEPY) { tx_ = 0; ty_ = .35f; }
   else { tx_ = 0; ty_ = 0; }
-  float k = st_ == Mood::DIZZY ? 21 : (tiltOn_ ? 12 : 10);
+  float k = st_ == Mood::DIZZY ? 21 : (tiltOn_ ? 12 : 16);
   gx_ = easeSnap(gx_, tx_, k, dt); gy_ = easeSnap(gy_, ty_, k, dt);
 
-  // Blinzeln
-  blinkT_ += dt; float blink = 0;
-  if (awakeish) {
-    if (blinkT_ > nextBlink_) { blinkT_ = 0; nextBlink_ = c_.blinkEvery_s * (.6f + rnd() * .8f); }
-    float b = blinkT_ / .20f; blink = b < 1 ? sinf(b * PI_F) : 0;
-  }
   float lidT = st_ == Mood::SLEEPY ? .55f + .08f * sinf(stT_ * 1.6f)
              : st_ == Mood::SLEEP  ? 1.0f
              : st_ == Mood::DIZZY  ? .12f
              : st_ == Mood::MAD    ? .30f : 0.0f;
-  lid_ = fmaxf(easeSnap(lid_, lidT, st_ == Mood::SLEEP ? 2.2f : 9, dt), blink);
+  if (waking_ && stT_ < .15f) lidT = .53f;
+  lid_ = easeSnap(lid_, lidT, waking_ ? 22 : st_ == Mood::SLEEP ? 2.2f : 9, dt);
   low_ = easeSnap(low_, st_ == Mood::LOVE ? .38f : 0, 10, dt);
   heart_ = easeSnap(heart_, st_ == Mood::LOVE ? 1 : 0, 12, dt);
   dz_ = easeSnap(dz_, st_ == Mood::DIZZY ? 1 : 0, 8, dt);
@@ -187,7 +213,7 @@ void Eye::update(float dt) {
     spin_ = fmodf(spin_ + dt * (2 + 13 * coast * coast), 2 * PI_F);
   }
   mad_ = easeSnap(mad_, st_ == Mood::MAD ? 1 : 0, 10, dt);
-  dim_ = ease(dim_, st_ == Mood::SLEEP ? .25f : 1, 1.5f, dt);
+  dim_ = st_ == Mood::SLEEP ? ease(dim_, .25f, 1.5f, dt) : easeSnap(dim_, 1, 18, dt);
 
   // Schlaf-Zs
   if (st_ == Mood::SLEEP && rnd() < dt * .9f)
@@ -232,8 +258,8 @@ void Eye::prepare() {
     ylow_[x] = p.lowY0 + bez * (p.lowYc - p.lowY0);
   }
   for (int i = 0; i < 16; i++) irisD_[i] = to565(p.iris, i & 3, i >> 2);
-  zAny_ = false;
-  for (auto &z : zs_) zAny_ |= z.on;
+  zBounds_ = zRect();
+  zAny_ = !zBounds_.empty();
 
   // für den schnellen Zeichner: Irismitte je Auge, aktuelle Teile auswählen
   for (int e = 0; e < 2; e++) {
@@ -387,7 +413,9 @@ void Eye::renderRow(int y, int x0, int x1, uint16_t *out, int step) const {
   const Pre &p = p_;
   // Die geschlossene Lidlinie liegt nur zwischen oy+12 und oy+36 (Radius 5).
   bool lineRow = p.lineOn && y >= p.oy + 6 && y <= p.oy + 42;
-  if (!sprites_ || lineRow || zAny_) {
+  bool zRow = zAny_ && y >= zBounds_.y0 && y <= zBounds_.y1 &&
+              x1 >= zBounds_.x0 && x0 <= zBounds_.x1;
+  if (!sprites_ || lineRow || zRow) {
     for (int x = x0; x <= x1; x++, out += step) *out = shade(x, y);
     return;
   }

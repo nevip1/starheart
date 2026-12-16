@@ -68,7 +68,9 @@ private:
   // animierte Werte
   float gx_ = 0, gy_ = 0, tx_ = 0, ty_ = 0;
   float lid_ = 0, low_ = 0, heart_ = 0, dz_ = 0, mad_ = 0, spin_ = 0, dim_ = 1;
-  float blinkT_ = 0, nextBlink_ = 4, sacT_ = 0;
+  float glanceIn_ = 1.5f;
+  bool looking_ = false, secondLook_ = false, waking_ = false;
+  Rect zBounds_ = {0, 0, -1, -1};
   bool tiltOn_ = false; float tiltX_ = 0, tiltY_ = 0;
   bool buzz_ = false;
   float madSide_ = 1;
