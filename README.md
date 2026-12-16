@@ -1,1 +1,73 @@
-# starheart
+# Starheart ⭐
+
+Ein selbst gebauter digitaler Begleiter: ein Puffy-Stern mit einem lebendigen Auge.
+Läuft auf dem **Waveshare ESP32-S3-Touch-AMOLED-1.43** (466 × 466 AMOLED, Touch, Bewegungssensor).
+Komplett offline, kein Konto, keine App.
+
+## Was das Auge kann (V1)
+
+| Stimmung | Auslöser | Aussehen |
+|---|---|---|
+| wach | Standard | schaut sich um, blinzelt |
+| verliebt | antippen | Herz-Pupille, glückliches Lächeln, kurzes Brummen |
+| schwindelig | schütteln | Spirale dreht sich |
+| sauer | nach dem Schwindel | Lid mit Knick, schaut beleidigt weg (antippen versöhnt) |
+| müde | nach 45 s Ruhe | schwere Lider |
+| schläft | 8 s später | Auge zu, Zs steigen auf, Display gedimmt |
+
+Neigen lässt das Auge in die Richtung schauen, Finger übers Display ziehen auch.
+Bewegen oder Berühren weckt es auf. Nach 10 Minuten Schlaf geht das Display ganz aus.
+
+## Ordner
+
+| Ordner | Inhalt |
+|---|---|
+| `src/`, `include/` | Firmware (PlatformIO, Arduino) |
+| `include/eye_config.h` | Aussehen des Auges – kommt aus dem Simulator |
+| `include/board.h` | Pins, Einbau-Drehung, Motor an/aus |
+| `sim/index.html` | Augen-Simulator im Browser (gleiche Logik wie die Firmware) |
+| `tools/render_test.cpp` | rendert das Auge auf dem PC als Bilder (zum Prüfen ohne Board) |
+| `cad/v0.10/` | Gehäuse: CadQuery-Quellen, STL/STEP, 3MF für den Anycubic S1 |
+
+## Erster Start
+
+1. **VS Code** öffnen, links bei Erweiterungen **PlatformIO IDE** installieren, VS Code neu starten.
+2. Dieses Repo klonen (VS Code: *Source Control → Clone Repository → nevip1/starheart*) und den Ordner öffnen.
+   PlatformIO lädt beim ersten Mal alles Nötige runter (dauert ein paar Minuten).
+3. Board per USB-C anschließen.
+4. Unten in der blauen Leiste auf **→ (Upload)** klicken.
+   Klappt der Upload nicht: **BOOT** gedrückt halten, kurz **RESET** drücken, BOOT loslassen, nochmal hochladen.
+5. Auf das **Stecker-Symbol (Serial Monitor)** klicken. Dort steht z. B.:
+   ```
+   Display-Treiber: CO5300 (ID 0xFF)
+   Touch: ok | Bewegungssensor: ok | PSRAM frei: 8000 kB
+   ```
+
+### Was beim Start passieren soll
+
+1. Display wird kurz **rot, grün, blau**.
+2. Ein **weißer Ring** am Rand mit einem **roten Punkt oben**.
+   - Ring rundherum gleichmäßig = Display-Offset stimmt.
+   - Roter Punkt zeigt, wo das Board „oben“ hat. Wenn der Stern später anders herum sitzt:
+     im Serial Monitor `r2` tippen (oder `r1`, `r3`) und die passende Zahl in `include/board.h` bei `SCREEN_ROTATION` eintragen.
+3. Dann erscheint das Auge.
+
+### Testbefehle im Serial Monitor
+
+`t` antippen · `s` schütteln · `z` müde · `i` Sensorwerte · `r0`–`r3` Drehung
+
+Alle 5 Sekunden steht dort auch die Bildrate (Ziel: 30 Bilder/s).
+
+## Aussehen ändern
+
+1. `sim/index.html` im Browser öffnen, Regler einstellen.
+2. **Kopieren** drücken und `include/eye_config.h` damit ersetzen.
+3. Hochladen.
+
+## Noch offen (nach dem ersten Test)
+
+- Neigungsrichtung prüfen: kippt der Stern nach rechts, soll das Auge nach rechts schauen.
+  Sonst in `board.h` `IMU_FLIP_X` / `IMU_FLIP_Y` / `IMU_SWAP_XY` umstellen.
+- Echter Stromsparmodus (Light Sleep mit Aufwachen per Bewegung/Touch), Akkulaufzeit messen.
+- Vibrationsmotor testen (`MOTOR_ENABLED` in `board.h`).
+- Im Gehäuse: Höhe der USB-C-Buchse messen (`USB_Z` in `cad/v0.10/quelle/starheart_v09.py`).

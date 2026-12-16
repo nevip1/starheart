@@ -1,0 +1,26 @@
+# Baut die Firmware bei jedem Push. Rotes X auf GitHub = etwas kompiliert nicht mehr.
+name: Firmware bauen
+on: [push, pull_request]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ hashFiles('platformio.ini') }}
+      - run: pip install platformio
+      - run: pio run
+      - name: Augen-Renderer auf dem PC testen
+        run: |
+          mkdir -p out
+          g++ -O2 -Wall -Werror -Iinclude -Isrc tools/render_test.cpp src/eye.cpp -o rt
+          ./rt out/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: starheart-firmware
+          path: .pio/build/starheart/firmware.bin

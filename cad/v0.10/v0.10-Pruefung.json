@@ -1,0 +1,66 @@
+{
+  "parts": {
+    "front": {
+      "xyz_mm": [
+        78.007,
+        74.923,
+        15.5
+      ],
+      "volume_mm3": 14206.272,
+      "stl_watertight": true
+    },
+    "back": {
+      "xyz_mm": [
+        78.007,
+        74.923,
+        9.2
+      ],
+      "volume_mm3": 12627.967,
+      "stl_watertight": true
+    },
+    "coupon_display": {
+      "xyz_mm": [
+        52.7,
+        52.7,
+        3.9
+      ],
+      "volume_mm3": 2243.87,
+      "stl_watertight": true
+    }
+  },
+  "overlap_mm3": {
+    "front_back": 0.0,
+    "module_front": 0.0,
+    "module_back": 0.0,
+    "battery_front": 0.0,
+    "battery_back": 0.0,
+    "battery_module": 0.0,
+    "motor_back": 0.0,
+    "motor_front": 0.0,
+    "motor_battery": 0.0,
+    "driver_back": 0.0,
+    "driver_front": 0.0,
+    "usbtongue_front": 0.0,
+    "usbtongue_back": 0.0,
+    "usbovermold_front": 0.0,
+    "usbovermold_back": 0.0
+  },
+  "result": "PASS",
+  "checks": {
+    "usb_tongue_to_front": 0.7,
+    "usb_overmold_to_front": 0.3,
+    "motor_to_battery": 3.0,
+    "top_tip_volume_mm3": 1568.2
+  },
+  "outer_mm": [
+    78.01,
+    74.92,
+    23.5
+  ],
+  "Starheart-v0.10-Fusion.step": {
+    "solid_count": 9
+  },
+  "Starheart-v0.10-Explodiert.step": {
+    "solid_count": 9
+  }
+}

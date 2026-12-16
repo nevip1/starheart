@@ -1,0 +1,60 @@
+// eye.h – Starhearts Auge: Zustände + Zeichnen (ohne Arduino-Abhängigkeit,
+// damit es auch auf dem PC getestet werden kann: tools/render_test.cpp)
+#pragma once
+#include <stdint.h>
+#include "eye_config.h"
+
+enum class Mood : uint8_t { AWAKE, LOVE, DIZZY, MAD, SLEEPY, SLEEP };
+const char *moodName(Mood m);
+void eyeSeed(uint32_t seed);
+
+struct Rect { int16_t x0, y0, x1, y1; bool empty() const { return x1 < x0 || y1 < y0; } };
+
+class Eye {
+public:
+  explicit Eye(const EyeConfig &cfg);
+
+  // Eingaben (Koordinaten im Augen-Bild, 0..465; Neigung -1..1)
+  void tap();                    // antippen -> verliebt
+  void shake();                  // geschüttelt -> schwindelig -> sauer
+  void poke();                   // irgendeine Bewegung/Berührung: weckt auf
+  void forceSleepy();
+  void setTilt(bool active, float x, float y);
+
+  void update(float dt);
+
+  Mood mood() const { return st_; }
+  float brightness() const;      // 0..1, für die Display-Helligkeit
+  bool wantsBuzz() { bool b = buzz_; buzz_ = false; return b; }
+
+  // Bereich (logische Pixel), in dem sich etwas zeigt
+  Rect contentRect() const;
+  // Ein Pixel (logische Koordinaten) als RGB565
+  uint16_t shade(int x, int y) const;
+  // Pro Frame einmal aufrufen, bevor shade() benutzt wird
+  void prepare();
+
+private:
+  void setMood(Mood m);
+  EyeConfig c_;
+  Mood st_ = Mood::AWAKE;
+  float stT_ = 0, idle_ = 0;
+  // animierte Werte
+  float gx_ = 0, gy_ = 0, tx_ = 0, ty_ = 0;
+  float lid_ = 0, low_ = 0, heart_ = 0, dz_ = 0, mad_ = 0, spin_ = 0, dim_ = 1;
+  float blinkT_ = 0, nextBlink_ = 4, sacT_ = 0;
+  bool tiltOn_ = false; float tiltX_ = 0, tiltY_ = 0;
+  bool buzz_ = false;
+  float madSide_ = 1;
+  struct Z { float x, y, t, s; bool on; } zs_[6] = {};
+
+  // pro Frame vorberechnet
+  struct Pre {
+    float ox, oy, rx, ry, ix, iy, R, pr, eIn2, eOut2, irx, iry;
+    float lidY0, lidYc, madDip, lowY0, lowYc;
+    bool lowOn, heartOn, spiralOn, lineOn;
+    float hcx, htipY, hk, heartA, spiralA, pupilA, lineA;
+    float spin;
+    float white[3], iris[3], irisL[3], heartC[3];
+  } p_;
+};

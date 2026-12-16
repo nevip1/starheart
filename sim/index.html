@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Starheart Augen-Simulator</title>
+<meta name="claude:search" content="Interaktiver Simulator für das animierte Auge eines selbstgebauten digitalen Haustiers in Sternform mit rundem Display. Man tippt auf das Auge, kippt es über ein Steuerfeld, schüttelt es oder lässt es einschlafen und stellt Farben und Zeiten ein. Ein lila Stern mit schwarzem Rundbildschirm auf dunklem Nachthintergrund, ähnlich einem Tamagotchi oder Desktop-Pet.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&family=Nunito:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f3ecfb,#140f1d);--ink:light-dark(#22172f,#efe6fa);--soft:light-dark(#6d5a80,#b3a3c6);--card:light-dark(#fff,#1f1729);--line:light-dark(#e2d6ee,#30253d);--star:#c29be6;--acc:#ff7aa8}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Nunito,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Baloo 2",Nunito,sans-serif;line-height:1.05;margin:0}
+button,input,select{font:inherit}
+pre{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{max-width:1240px;margin:0 auto;padding:22px 16px 6px}
+header h1{font-size:clamp(32px,6vw,48px);font-weight:800}
+header p{margin:6px 0 0;color:var(--soft);max-width:62ch}
+main{max-width:1240px;margin:0 auto;padding:12px 16px 40px;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:28px;align-items:start}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
+.stage{position:relative;aspect-ratio:1;max-width:560px;width:100%;margin:0 auto;touch-action:none}
+.stage svg.star{position:absolute;inset:0;width:100%;height:100%}
+.screen{position:absolute;left:21%;top:23.5%;width:58%;aspect-ratio:1;border-radius:50%;background:#000;box-shadow:0 0 0 6px #2a1f36,inset 0 0 18px #000;overflow:hidden;cursor:pointer}
+.screen canvas{width:100%;height:100%;display:block}
+.state{text-align:center;margin-top:8px;color:var(--soft);font-weight:700}
+.state b{color:var(--ink)}
+</style>
+<header>
+<h1>Starheart Augen-Simulator</h1>
+<p>So verhält sich das Auge auf dem runden 466 × 466-Display, bevor das Board da ist. Tippen, kippen, schütteln oder in Ruhe lassen – die Werte unten gehen 1:1 in die Firmware.</p>
+</header>
+<main>
+<section>
+<div class="stage" id="stage">
+<svg class="star" viewBox="-50 -50 100 100" aria-hidden="true">
+<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d6b8f2"/><stop offset="1" stop-color="#a77fd1"/></linearGradient></defs>
+<path id="starPath" fill="url(#g)" stroke="#8d66b8" stroke-width="1.2" stroke-linejoin="round"/>
+</svg>
+<div class="screen" id="screen" role="button" aria-label="Auge antippen" tabindex="0"><canvas id="cv" width="466" height="466"></canvas></div>
+</div>
+<p class="state">Zustand: <b id="stateName">wach</b> · <span id="stateHint">schaut sich um und blinzelt</span></p>
+</section>
+<style>
+.panel{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px}
+.panel+.panel{margin-top:16px}
+.panel h2{font-size:24px;margin-bottom:10px}
+.acts{display:flex;flex-wrap:wrap;gap:10px}
+.acts button{min-height:44px;padding:0 16px;border-radius:12px;border:0;background:var(--star);color:#1c1226;font-weight:700;cursor:pointer}
+.acts button.alt{background:transparent;color:var(--ink);border:1.5px solid var(--line)}
+.acts button:focus-visible,.pad:focus-visible,.screen:focus-visible{outline:3px solid var(--acc);outline-offset:3px}
+.tilt{display:grid;grid-template-columns:140px minmax(0,1fr);gap:16px;align-items:center;margin-top:14px}
+.pad{width:140px;height:140px;border-radius:50%;background:radial-gradient(circle,#ffffff10,#00000020);border:1.5px solid var(--line);position:relative;touch-action:none;cursor:grab}
+.pad i{position:absolute;width:26px;height:26px;border-radius:50%;background:var(--acc);left:57px;top:57px;box-shadow:0 2px 8px #0005}
+.tilt p{margin:0;color:var(--soft);font-size:15px}
+.rows{display:grid;gap:12px}
+.rows label{display:grid;grid-template-columns:minmax(0,1fr) 64px;gap:4px 10px;align-items:center;font-weight:600}
+.rows label span{color:var(--soft);font-weight:700;text-align:end;font-variant-numeric:tabular-nums}
+.rows input[type=range]{grid-column:1/-1;width:100%;accent-color:var(--acc);height:28px}
+.cols{display:flex;gap:14px;flex-wrap:wrap;margin-top:4px}
+.cols label{display:flex;gap:8px;align-items:center;font-weight:600}
+.cols input{width:44px;height:36px;border:0;padding:0;background:none}
+</style>
+<section>
+<div class="panel">
+<h2>Ausprobieren</h2>
+<div class="acts">
+<button id="bTap">Antippen ❤</button>
+<button id="bShake">Schütteln</button>
+<button id="bSleep" class="alt">Sofort müde</button>
+<button id="bNight" class="alt">Nacht: aus</button>
+</div>
+<div class="tilt">
+<div class="pad" id="pad" tabindex="0" aria-label="Kippen: ziehen oder Pfeiltasten"><i id="knob"></i></div>
+<p>Kippen: Punkt ziehen (oder Pfeiltasten). Das Auge schaut in die Richtung, in die der Stern geneigt ist – so wie später mit dem Bewegungssensor. Du kannst auch direkt auf dem Display ziehen.</p>
+</div>
+</div>
+<div class="panel">
+<h2>Einstellen</h2>
+<div class="rows" id="rows"></div>
+<div class="cols">
+<label><input type="color" id="cIris" value="#8f5fe0"> Iris</label>
+<label><input type="color" id="cWhite" value="#fbf6ff"> Augapfel</label>
+<label><input type="color" id="cHeart" value="#ff5c93"> Herz</label>
+</div>
+<div class="acts" style="margin-top:14px"><button class="alt" id="bReset">Zurücksetzen</button></div>
+</div>
+</section>
+</main>
+<style>
+.fw{max-width:1240px;margin:0 auto;padding:0 16px 48px}
+.fw .panel{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:24px}
+@media(max-width:860px){.fw .panel{grid-template-columns:minmax(0,1fr)}}
+.fw ol{margin:8px 0 0;padding-left:20px;color:var(--soft)}
+.fw ol li{margin-bottom:6px}
+.fw ol b{color:var(--ink)}
+.code{position:relative}
+.code pre{margin:0;background:#120c19;color:#e9dcf7;border-radius:14px;padding:16px;font:13.5px/1.5 ui-monospace,Menlo,Consolas,monospace;max-height:340px}
+.code button{position:absolute;top:10px;right:10px;min-height:36px;padding:0 12px;border-radius:10px;border:0;background:var(--star);color:#1c1226;font-weight:700;cursor:pointer}
+</style>
+<section class="fw">
+<div class="panel">
+<div>
+<h2>Was die Firmware daraus macht</h2>
+<ol>
+<li><b>Wach:</b> zufällige Blicksprünge alle 1–3 s, Blinzeln im eingestellten Abstand.</li>
+<li><b>Antippen:</b> Herzpupille, Auge lächelt, kurzes Brummen vom Motor.</li>
+<li><b>Kippen:</b> Blick folgt der Neigung aus dem Bewegungssensor.</li>
+<li><b>Schütteln:</b> drehende Spiralen, danach kurz benommen.</li>
+<li><b>Lange nichts los:</b> erst müde, dann Schlaf, Display gedimmt. Nachts schneller müde.</li>
+</ol>
+</div>
+<div class="code"><pre id="cfg"></pre><button id="bCopy">Kopieren</button></div>
+</div>
+</section>
+<script>
+{
+const $=s=>document.getElementById(s);
+const W=466,C=W/2;
+const cv=$('cv'),ctx=cv.getContext('2d');
+const dpr=Math.min(2,window.devicePixelRatio||1);cv.width=W*dpr;cv.height=W*dpr;ctx.scale(dpr,dpr);
+// star outline (same profile idea as the CAD: 5 points, rounded)
+{const pts=[];for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,r=i%2?24:47;pts.push([Math.cos(a)*r,Math.sin(a)*r+3])}
+let d='';const n=pts.length,k=.32;for(let i=0;i<n;i++){const p=pts[i],a=pts[(i+n-1)%n],b=pts[(i+1)%n];const s=[p[0]+(a[0]-p[0])*k,p[1]+(a[1]-p[1])*k],e=[p[0]+(b[0]-p[0])*k,p[1]+(b[1]-p[1])*k];d+=(i?'L':'M')+s[0].toFixed(2)+' '+s[1].toFixed(2)+'Q'+p[0]+' '+p[1]+' '+e[0].toFixed(2)+' '+e[1].toFixed(2)}
+$('starPath').setAttribute('d',d+'Z')}
+const DEF={eyeW:150,eyeH:168,iris:92,pupil:44,blink:4.0,sleepAfter:45,gazeRange:44,bright:85};
+const SL=[['eyeW','Augenbreite (Radius)',110,200,1,'px'],['eyeH','Augenhöhe (Radius)',110,210,1,'px'],['iris','Iris-Radius',50,130,1,'px'],['pupil','Pupillen-Radius',20,80,1,'px'],['gazeRange','Blickweite',10,80,1,'px'],['blink','Blinzeln alle',1.5,10,.5,'s'],['sleepAfter','Müde nach',10,180,5,'s'],['bright','Helligkeit',20,100,5,'%']];
+let P;try{P=Object.assign({},DEF,JSON.parse(localStorage.getItem('sh-eye')||'{}'))}catch(e){P=Object.assign({},DEF)}
+const save=()=>{try{localStorage.setItem('sh-eye',JSON.stringify(P))}catch(e){}};
+$('rows').innerHTML=SL.map(([k,l,a,b,s,u])=>`<label for="r_${k}">${l}<span id="v_${k}"></span><input type="range" id="r_${k}" min="${a}" max="${b}" step="${s}"></label>`).join('');
+const col={iris:'#8f5fe0',white:'#fbf6ff',heart:'#ff5c93'};
+try{Object.assign(col,JSON.parse(localStorage.getItem('sh-col')||'{}'))}catch(e){}
+const syncUI=()=>{for(const [k,,,,,u] of SL){$('r_'+k).value=P[k];$('v_'+k).textContent=P[k]+' '+u}$('cIris').value=col.iris;$('cWhite').value=col.white;$('cHeart').value=col.heart;writeCfg()};
+for(const [k,,,,,u] of SL)$('r_'+k).addEventListener('input',e=>{P[k]=+e.target.value;$('v_'+k).textContent=P[k]+' '+u;save();writeCfg()});
+for(const [id,key] of [['cIris','iris'],['cWhite','white'],['cHeart','heart']])$(id).addEventListener('input',e=>{col[key]=e.target.value;try{localStorage.setItem('sh-col',JSON.stringify(col))}catch(_){}writeCfg()});
+const hex565=h=>{const v=parseInt(h.slice(1),16),r=v>>16,g=v>>8&255,b=v&255;return '0x'+(((r&248)<<8)|((g&252)<<3)|(b>>3)).toString(16).toUpperCase().padStart(4,'0')};
+function writeCfg(){$('cfg').textContent=`// eye_config.h – aus dem Starheart Augen-Simulator
+#pragma once
+struct EyeConfig {
+  int   eyeRadiusX   = ${P.eyeW};   // px, Display 466 x 466
+  int   eyeRadiusY   = ${P.eyeH};
+  int   irisRadius   = ${P.iris};
+  int   pupilRadius  = ${P.pupil};
+  int   gazeRange    = ${P.gazeRange};    // max. Blickversatz in px
+  float blinkEvery_s = ${P.blink.toFixed(1)};
+  int   sleepAfter_s = ${P.sleepAfter};
+  int   brightness   = ${Math.round(P.bright*2.55)};   // 0..255
+  uint16_t colIris   = ${hex565(col.iris)};  // RGB565 ${col.iris}
+  uint16_t colWhite  = ${hex565(col.white)};  // RGB565 ${col.white}
+  uint16_t colHeart  = ${hex565(col.heart)};  // RGB565 ${col.heart}
+};`}
+$('bReset').onclick=()=>{P=Object.assign({},DEF);Object.assign(col,{iris:'#8f5fe0',white:'#fbf6ff',heart:'#ff5c93'});save();try{localStorage.removeItem('sh-col')}catch(e){}syncUI()};
+$('bCopy').onclick=async()=>{try{await navigator.clipboard.writeText($('cfg').textContent);$('bCopy').textContent='Kopiert'}catch(e){$('bCopy').textContent='Bitte markieren'}setTimeout(()=>$('bCopy').textContent='Kopieren',1500)};
+
+// ---------- state machine (wie in der Firmware geplant) ----------
+const S={AWAKE:'wach',LOVE:'verliebt',DIZZY:'schwindelig',MAD:'sauer',SLEEPY:'müde',SLEEP:'schläft'};
+const HINT={wach:'schaut sich um und blinzelt',verliebt:'Herzpupille nach dem Antippen',schwindelig:'nach dem Schütteln',sauer:'beleidigt nach dem Schütteln – antippen versöhnt',müde:'Lider werden schwer',schläft:'Display gedimmt – antippen weckt'};
+let st=S.AWAKE,stT=0,idle=0,night=false;
+const A={gx:0,gy:0,tx:0,ty:0,lid:0,lidT:0,low:0,lowT:0,heart:0,heartT:0,spin:0,dz:0,dzT:0,dim:1,dimT:1};
+let blinkT=0,nextBlink=P.blink,sacT=0,tilt={x:0,y:0},tiltOn=false,zs=[];
+const setState=s=>{st=s;stT=0;$('stateName').textContent=s;$('stateHint').textContent=HINT[s]};
+const poke=()=>{idle=0;if(st===S.SLEEP||st===S.SLEEPY)setState(S.AWAKE)};
+const tap=()=>{const was=st;poke();if(was===S.SLEEP){A.lidT=0;return}setState(S.LOVE);buzz()};
+const shake=()=>{poke();if(st===S.DIZZY){stT=0;return}setState(S.DIZZY);buzz()};
+function buzz(){const s=$('stage');s.animate([{transform:'translate(0,0)'},{transform:'translate(-3px,1px)'},{transform:'translate(3px,-1px)'},{transform:'translate(-2px,0)'},{transform:'translate(0,0)'}],{duration:220})}
+$('screen').addEventListener('click',()=>{if(!dragged)tap()});
+$('screen').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();tap()}});
+$('bTap').onclick=tap;$('bShake').onclick=shake;
+$('bSleep').onclick=()=>{idle=P.sleepAfter;setState(S.SLEEPY)};
+$('bNight').onclick=()=>{night=!night;$('bNight').textContent='Nacht: '+(night?'an':'aus');poke()};
+// tilt pad + drag on screen
+let dragged=false;
+function bindDrag(el,fromEvent){let on=false,sx=0,sy=0;
+ el.addEventListener('pointerdown',e=>{on=true;dragged=false;sx=e.clientX;sy=e.clientY;el.setPointerCapture(e.pointerId);fromEvent(e)});
+ el.addEventListener('pointermove',e=>{if(!on)return;if(Math.hypot(e.clientX-sx,e.clientY-sy)>6)dragged=true;if(dragged||el.id==='pad')fromEvent(e)});
+ const up=()=>{on=false;tiltOn=false;setKnob(0,0)};el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up)}
+function vec(e,el){const r=el.getBoundingClientRect();let x=(e.clientX-r.left)/r.width*2-1,y=(e.clientY-r.top)/r.height*2-1;const m=Math.hypot(x,y);if(m>1){x/=m;y/=m}return[x,y]}
+function setKnob(x,y){tilt.x=x;tilt.y=y;$('knob').style.left=(57+x*57)+'px';$('knob').style.top=(57+y*57)+'px'}
+bindDrag($('pad'),e=>{const[x,y]=vec(e,$('pad'));tiltOn=true;setKnob(x,y);poke()});
+bindDrag($('screen'),e=>{const[x,y]=vec(e,$('screen'));tiltOn=true;setKnob(x,y);poke()});
+$('pad').addEventListener('keydown',e=>{const d={ArrowLeft:[-.5,0],ArrowRight:[.5,0],ArrowUp:[0,-.5],ArrowDown:[0,.5]}[e.key];if(!d)return;e.preventDefault();tiltOn=true;setKnob(Math.max(-1,Math.min(1,tilt.x+d[0])),Math.max(-1,Math.min(1,tilt.y+d[1])));poke();clearTimeout(bindDrag.t);bindDrag.t=setTimeout(()=>{tiltOn=false;setKnob(0,0)},1200)});
+
+const ease=(v,t,k,dt)=>v+(t-v)*(1-Math.exp(-k*dt));
+function update(dt){
+ stT+=dt;idle+=dt;
+ const sleepAfter=night?P.sleepAfter*.4:P.sleepAfter;
+ if(st===S.AWAKE&&idle>sleepAfter)setState(S.SLEEPY);
+ if(st===S.SLEEPY&&stT>8)setState(S.SLEEP);
+ if(st===S.LOVE&&stT>2.4)setState(S.AWAKE);
+ if(st===S.DIZZY&&stT>2.8){setState(S.MAD);A.side=Math.random()<.5?-1:1}
+ if(st===S.MAD&&stT>2.6)setState(S.AWAKE);
+ // gaze
+ if(tiltOn&&st!==S.MAD&&st!==S.SLEEP){A.tx=tilt.x;A.ty=tilt.y}
+ else if(st===S.AWAKE||st===S.LOVE){sacT-=dt;if(sacT<=0){sacT=1+Math.random()*2.2;const a=Math.random()*Math.PI*2,r=Math.random()<.35?0:.3+Math.random()*.6;A.tx=Math.cos(a)*r;A.ty=Math.sin(a)*r*.8}}
+ else if(st===S.MAD){A.tx=(A.side||1)*.75;A.ty=.1}
+ else if(st===S.SLEEPY){A.tx=0;A.ty=.35}else{A.tx=0;A.ty=0}
+ A.gx=ease(A.gx,A.tx,tiltOn?10:14,dt);A.gy=ease(A.gy,A.ty,tiltOn?10:14,dt);
+ // blink
+ blinkT+=dt;let blink=0;
+ if(st===S.AWAKE||st===S.LOVE){if(blinkT>nextBlink){blinkT=0;nextBlink=P.blink*(.6+Math.random()*.8)}const b=blinkT/.16;blink=b<1?Math.sin(b*Math.PI):0}
+ A.lidT=st===S.SLEEPY?.55+.08*Math.sin(stT*1.6):st===S.SLEEP?1:st===S.DIZZY?.12:st===S.MAD?.30:0;
+ A.lid=Math.max(ease(A.lid,A.lidT,st===S.SLEEP?2.2:9,dt),blink);
+ A.lowT=st===S.LOVE?.38:0;A.low=ease(A.low,A.lowT,10,dt);
+ A.heartT=st===S.LOVE?1:0;A.heart=ease(A.heart,A.heartT,12,dt);
+ A.dzT=st===S.DIZZY?1:0;A.dz=ease(A.dz,A.dzT,8,dt);A.spin+=dt*(4+6*A.dz);
+ A.mad=ease(A.mad||0,st===S.MAD?1:0,10,dt);
+ A.dimT=st===S.SLEEP?.25:1;A.dim=ease(A.dim,A.dimT,1.5,dt);
+ if(st===S.SLEEP&&Math.random()<dt*.9)zs.push({x:300,y:140,t:0,s:16+Math.random()*12});
+ zs=zs.filter(z=>(z.t+=dt)<3.2);
+}
+function heartPath(cx,cy,s){ctx.beginPath();ctx.moveTo(cx,cy+s*.9);ctx.bezierCurveTo(cx-s*1.5,cy-s*.1,cx-s*.9,cy-s*1.25,cx,cy-s*.45);ctx.bezierCurveTo(cx+s*.9,cy-s*1.25,cx+s*1.5,cy-s*.1,cx,cy+s*.9);ctx.closePath()}
+function draw(){
+ ctx.clearRect(0,0,W,W);ctx.fillStyle='#000';ctx.fillRect(0,0,W,W);
+ ctx.save();
+ const rx=P.eyeW,ry=P.eyeH,ox=C,oy=C+6;
+ // eye white clip with lids
+ ctx.save();ctx.beginPath();ctx.ellipse(ox,oy,rx,ry,0,0,Math.PI*2);ctx.clip();
+ ctx.fillStyle=col.white;ctx.fillRect(0,0,W,W);
+ {const v=parseInt(col.iris.slice(1),16),dr=Math.round((v>>16)*.55),dg=Math.round((v>>8&255)*.55),db=Math.round((v&255)*.55);
+  ctx.save();ctx.translate(ox,oy);ctx.scale(1,ry/rx);const sg=ctx.createRadialGradient(0,0,0,0,0,rx);
+  for(const e of [0,.5,.7,.85,1])sg.addColorStop(e,`rgba(${dr},${dg},${db},${(e**4*.16).toFixed(3)})`);
+  ctx.fillStyle=sg;ctx.fillRect(-W,-W,2*W,2*W);ctx.restore()}
+ const ix=ox+A.gx*P.gazeRange,iy=oy+A.gy*P.gazeRange;
+ // iris
+ const g=ctx.createRadialGradient(ix-P.iris*.3,iy-P.iris*.35,P.iris*.1,ix,iy,P.iris);g.addColorStop(0,lighten(col.iris,.35));g.addColorStop(1,col.iris);
+ ctx.fillStyle=g;ctx.beginPath();ctx.arc(ix,iy,P.iris,0,Math.PI*2);ctx.fill();
+ {const rg=ctx.createRadialGradient(ix,iy,P.iris*.82,ix,iy,P.iris);rg.addColorStop(0,'rgba(0,0,0,0)');rg.addColorStop(.5,'rgba(0,0,0,.095)');rg.addColorStop(1,'rgba(0,0,0,.38)');ctx.fillStyle=rg;ctx.beginPath();ctx.arc(ix,iy,P.iris,0,Math.PI*2);ctx.fill()}
+ // pupil: circle -> heart -> spiral
+ const pr=P.pupil*(st===S.SLEEPY?1.15:1)*(1-.2*(A.mad||0));
+ if(A.dz>.05){ctx.save();ctx.translate(ix,iy);ctx.rotate(A.spin);ctx.strokeStyle='#120a1c';ctx.lineWidth=7;ctx.lineCap='round';ctx.beginPath();for(let a=0;a<Math.PI*6;a+=.15){const r=a/(Math.PI*6)*P.iris*.85;ctx.lineTo(Math.cos(a)*r,Math.sin(a)*r)}ctx.globalAlpha=A.dz;ctx.stroke();ctx.restore()}
+ ctx.globalAlpha=1-A.dz;
+ ctx.fillStyle='#120a1c';ctx.beginPath();ctx.arc(ix,iy,pr*(1-A.heart*.999),0,Math.PI*2);ctx.fill();
+ if(A.heart>.02){ctx.fillStyle=col.heart;const s=pr*(.7+.5*A.heart)*(1+.06*Math.sin(stT*12));heartPath(ix,iy+pr*.1,s);ctx.fill()}
+ // highlights
+ ctx.fillStyle='rgba(255,255,255,.92)';ctx.beginPath();ctx.ellipse(ix-P.iris*.38,iy-P.iris*.42,P.iris*.2,P.iris*.15,-.6,0,Math.PI*2);ctx.fill();
+ ctx.beginPath();ctx.arc(ix+P.iris*.35,iy+P.iris*.32,P.iris*.08,0,Math.PI*2);ctx.fill();
+ ctx.globalAlpha*=.8;ctx.beginPath();ctx.arc(ix-P.iris*.12,iy-P.iris*.62,P.iris*.045,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1-A.dz;
+ ctx.globalAlpha=1;
+ // upper lid
+ const lidY=oy-ry-22*(1-A.lid)+A.lid*(ry*2+40);ctx.fillStyle='#000';ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(W,0);ctx.lineTo(W,lidY-24*A.lid);ctx.quadraticCurveTo(ox,lidY+40*(1-A.lid)-6,0,lidY-24*A.lid);ctx.closePath();ctx.fill();
+ if((A.mad||0)>.01){const L=A.lid,y0=lidY-24*L,yc=lidY+40*(1-L)-6,dip=A.mad*55;ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(W,0);for(let x=W;x>=0;x-=6){const t=x/W,f=Math.max(0,1-Math.abs(x-ox)/rx);ctx.lineTo(x,y0+2*t*(1-t)*(yc-y0)+dip*f)}ctx.closePath();ctx.fill()}
+ // lower lid (happy squint)
+ if(A.low>.01){const ly=oy+ry-A.low*ry*1.1;ctx.beginPath();ctx.moveTo(0,W);ctx.lineTo(W,W);ctx.lineTo(W,ly+40);ctx.quadraticCurveTo(ox,ly-60*A.low,0,ly+40);ctx.closePath();ctx.fill()}
+ ctx.restore();
+ // closed-eye line when sleeping
+ if(A.lid>.92){ctx.strokeStyle=col.white;ctx.globalAlpha=(A.lid-.92)/.08;ctx.lineWidth=8;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(ox-rx*.75,oy+12);ctx.quadraticCurveTo(ox,oy+60,ox+rx*.75,oy+12);ctx.stroke()}
+ ctx.restore();
+ for(const z of zs){ctx.globalAlpha=Math.max(0,1-z.t/3.2)*.8;ctx.fillStyle=col.iris;ctx.font=`800 ${z.s+z.t*8}px "Baloo 2",sans-serif`;ctx.fillText('z',z.x+z.t*22+Math.sin(z.t*3)*8,z.y-z.t*30)}
+ ctx.globalAlpha=1;
+ // Helligkeit wie beim AMOLED: alles gleichmäßig dunkler
+ ctx.fillStyle=`rgba(0,0,0,${1-Math.sqrt(A.dim*P.bright/100)})`;ctx.fillRect(0,0,W,W);
+}
+function lighten(h,f){const v=parseInt(h.slice(1),16);let r=v>>16,g=v>>8&255,b=v&255;r=Math.round(r+(255-r)*f);g=Math.round(g+(255-g)*f);b=Math.round(b+(255-b)*f);return `rgb(${r},${g},${b})`}
+let last=performance.now();
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function loop(t){const dt=Math.min(.05,(t-last)/1000);last=t;update(reduce?dt*.6:dt);draw();requestAnimationFrame(loop)}
+syncUI();setState(S.AWAKE);requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
