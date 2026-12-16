@@ -31,6 +31,14 @@ int main() {
     }
     assert(moved && eye.mood() == Mood::AWAKE);
   }
+  eye.shake();
+  for (int i=0; i<240; ++i) {
+    if (i==90) eye.shake();
+    eye.update(1.f/60);
+    eye.prepare();
+    if (i<230) assert(eye.mood()==Mood::SHAKE);
+  }
+  assert(eye.mood()==Mood::AWAKE);
   for (int i=0; i<56*60; ++i) eye.update(1.f/60);
   assert(eye.mood() == Mood::SLEEP);
   eye.poke();

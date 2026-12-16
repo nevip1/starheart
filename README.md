@@ -10,7 +10,8 @@ Komplett offline, kein Konto, keine App.
 |---|---|---|
 | wach | Standard | schaut gelegentlich zur Seite, manchmal auch gleich zur anderen |
 | verliebt | antippen | Herz-Pupille, glückliches Lächeln, kurzes Brummen |
-| schwindelig | schütteln | Spirale dreht sich |
+| aufgeschreckt | schütteln | eisblaue Augen, schnelle Blickwechsel, schläfrige Rückkehr |
+| schwindelig | Taste `d` | Spirale dreht sich |
 | sauer | nach dem Schwindel | Lid mit Knick, schaut beleidigt weg (antippen versöhnt) |
 | müde | nach 45 s Ruhe | schwere Lider |
 | schläft | 8 s später | Auge zu, Zs steigen auf, Display gedimmt |
@@ -54,7 +55,7 @@ Bewegen oder Berühren weckt es auf. Die Zs verschwinden sofort, die Augen öffn
 
 ### Testbefehle im Serial Monitor
 
-`t` antippen · `s` schütteln · `z` müde · `i` Sensorwerte · `r0`–`r3` Drehung
+`t` antippen · `s` schütteln · `d` Spiralen · `z` müde · `i` Sensorwerte · `r0`–`r3` Drehung
 
 Alle 5 Sekunden zeigt die Konsole die Anzahl tatsächlich gezeichneter Bilder, Zeichenzeit, Übertragungszeit und verpasste Zeitbudgets. Im Wachzustand sind 60 Bilder/s das Ziel. Bei Stillstand werden keine Bilder übertragen. Mit `b` läuft ein sechssekündiger Blicktest. Dabei den Stern ruhig halten.
 
@@ -77,7 +78,7 @@ Im Simulator unter „12 Reaktionen testen“ oder im Serial Monitor per Großbu
 | K | Frösteln | schnell seitlich wischen |
 | L | Erschrecken | ein kräftiger Ruck |
 
-Drei Rucke innerhalb von 1,2 Sekunden starten die Spiralen. Die Gesten ersetzen Kamera-, Temperatur- und Geräuscherkennung. Die Bewegungen in `src/motions.h` bestehen aus Zeitpunkten, Blickrichtung, Pupillengröße und Lidpositionen. Die Werte im Simulator stehen in `motions` in derselben Reihenfolge.
+Drei Rucke innerhalb von 1,2 Sekunden starten die knapp vier Sekunden lange Schreckreaktion. Weitere Rucke während der Animation starten sie nicht neu. Die Gesten ersetzen Kamera-, Temperatur- und Geräuscherkennung. Die Bewegungen in `src/motions.h` bestehen aus Zeitpunkten, Blickrichtung, Pupillengröße und Lidpositionen. Die Werte im Simulator stehen in `motions` in derselben Reihenfolge.
 
 ## Probleme beim ersten Bauen
 

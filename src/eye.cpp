@@ -20,6 +20,7 @@ const char *moodName(Mood m) {
   switch (m) {
     case Mood::AWAKE:  return "wach";
     case Mood::LOVE:   return "verliebt";
+    case Mood::SHAKE: return "aufgeschreckt";
     case Mood::DIZZY:  return "schwindelig";
     case Mood::MAD:    return "sauer";
     case Mood::SLEEPY: return "muede";
@@ -76,33 +77,32 @@ static float segDist(float px, float py, float ax, float ay, float bx, float by)
 
 Eye::Eye(const EyeConfig &cfg) : c_(cfg) {
   prepare();
-  buildSpans();
 }
 
-// Lage eines Pixels zur (leicht gekippten) Augen-Ellipse: < 1 = drin
-float Eye::e2At(int x, int y) const {
-  const Pre &p = p_;
-  float side = x < 233 ? -1.f : 1.f;
-  float px = x + .5f - side * (p.rx + 6), py = y + .5f;
-  float dx = px - p.ox, dy = py - p.oy;
-  float ex = (.9553365f * dx + side * .2955202f * dy) * p.irx;
-  float ey = (.9553365f * dy - side * .2955202f * dx) * p.iry;
-  return ex * ex + ey * ey;
-}
-
-// Einmal beim Start: pro Zeile ausrechnen, wo die Augen anfangen und aufhören.
-// Danach muss shade() für die meisten Pixel gar nicht mehr rechnen.
+// Schnittpunkte der gedrehten Ellipsen mit einer Bildzeile.
+// Beide Augen teilen sich die Wurzeln, die Neigung ist gespiegelt.
 void Eye::buildSpans() {
-  for (int y = 0; y < 466; y++)
-    for (int s = 0; s < 2; s++) {
-      Span sp = {32767, -1, 32767, -1};
-      for (int x = s ? 233 : 0; x < (s ? 466 : 233); x++) {
-        float e2 = e2At(x, y);
-        if (e2 < p_.eOut2) { if (x < sp.o0) sp.o0 = x; sp.o1 = x; }
-        if (e2 <= p_.eIn2) { if (x < sp.i0) sp.i0 = x; sp.i1 = x; }
-      }
-      spans_[y][s] = sp;
+  const Pre &p = p_;
+  const float c = .9553365f, s = .2955202f;
+  float u = p.irx*p.irx, v = p.iry*p.iry;
+  float inv = 1/(c*c*u + s*s*v), skew = c*s*(u-v)*inv;
+  float factor = u*v*inv;
+  for (int y=0; y<466; ++y) {
+    float dy = y+.5f-p.oy, h = dy*dy*factor;
+    if (h >= p.eOut2) {
+      spans_[y][0] = spans_[y][1] = {32767,-1,32767,-1};
+      continue;
     }
+    float outer = sqrtf((p.eOut2-h)*inv);
+    float inner = sqrtf(fmaxf(0,p.eIn2-h)*inv);
+    float offset = p.rx+6-skew*dy;
+    for (int e=0; e<2; ++e) {
+      float mid = p.ox-.5f+(e ? offset : -offset);
+      // Konservativ runden. An der Kante berechnet renderRow die Deckkraft.
+      spans_[y][e] = {(int16_t)(mid-outer), (int16_t)(mid+outer+1),
+                      (int16_t)(mid-inner+1), (int16_t)(mid+inner)};
+    }
+  }
 }
 
 static inline uint32_t hmix(uint32_t h, float v, float q) {
@@ -110,7 +110,7 @@ static inline uint32_t hmix(uint32_t h, float v, float q) {
   return (h ^ (uint32_t)i) * 16777619u;
 }
 uint32_t Eye::visualKey() const {
-  uint32_t h = 2166136261u;
+  uint32_t h = outlineKey();
   h = hmix(h, scale_, 8192);
   h = hmix(h, gx_, 8192); h = hmix(h, gy_, 8192);
   h = hmix(h, lid_, 8192); h = hmix(h, low_, 8192); h = hmix(h, heart_, 8192);
@@ -148,6 +148,56 @@ void Eye::tap() {
 }
 void Eye::shake() {
   poke();
+  if (st_ == Mood::SHAKE) return; // Sensor-Nachschwingen startet den Clip nicht neu.
+  setMood(Mood::SHAKE);
+  buzz_ = true;
+}
+
+struct Burst { float lid, low, x, y, ice; };
+static Burst burstAt(float seconds) {
+  // Millisekunden, beide Lider, Blick und Farbmischung in Prozent.
+  struct Beat { int ms, lid, low, x, y, ice; };
+  static const Beat beats[] = {
+    {0, 0, 0, 0, 0, 0},
+    {105, 100, 0, 0, -38, 0},
+    {165, 100, 0, 0, -90, 64},
+    {310, 0, 29, 0, -100, 100},
+    {415, 2, 34, 0, -94, 100},
+    {510, 100, 0, 0, -80, 100},
+    {545, 100, 0, 0, -80, 100},
+    {670, 0, 32, 0, -95, 100},
+    {810, 3, 36, 0, -87, 100},
+    {920, 100, 0, 0, -80, 100},
+    {960, 100, 0, 0, -65, 100},
+    {1090, 2, 30, 89, -45, 100},
+    {1190, 100, 0, 80, -42, 100},
+    {1230, 100, 0, 80, -42, 100},
+    {1380, 0, 32, 95, -38, 100},
+    {1660, 3, 34, 92, -38, 100},
+    {1780, 100, 0, 50, -40, 100},
+    {1830, 100, 0, -45, -40, 100},
+    {1990, 0, 30, -98, -33, 100},
+    {2350, 2, 34, -93, -33, 100},
+    {2490, 100, 0, -48, -25, 100},
+    {2650, 100, 0, 0, -32, 100},
+    {2900, 38, 0, 0, -63, 92},
+    {3180, 42, 0, 0, -54, 0},
+    {3420, 42, 0, 0, -54, 0},
+    {3920, 0, 0, 0, 0, 0},
+  };
+  float ms = seconds*1000;
+  for (unsigned i=1; i<sizeof(beats)/sizeof(Beat); ++i) {
+    const Beat &a = beats[i-1], &b = beats[i];
+    if (ms >= b.ms) continue;
+    float t = (ms-a.ms)/(b.ms-a.ms);
+    t = t*t*(3-2*t);
+    auto lerp = [t](int x,int y){ return (x+(y-x)*t)*.01f; };
+    return {lerp(a.lid,b.lid),lerp(a.low,b.low),lerp(a.x,b.x),lerp(a.y,b.y),lerp(a.ice,b.ice)};
+  }
+  return {};
+}
+void Eye::dizzy() {
+  poke();
   if (st_ == Mood::DIZZY) { stT_ = 0; return; }  // weiter schwindelig
   setMood(Mood::DIZZY); buzz_ = true;
 }
@@ -162,6 +212,10 @@ void Eye::update(float dt) {
   if (st_ == Mood::SLEEPY && stT_ > 8) setMood(Mood::SLEEP);
   if (st_ == Mood::LOVE && stT_ > 2.4f) setMood(Mood::AWAKE);
   if (st_ == Mood::DIZZY && stT_ > 2.8f) { setMood(Mood::MAD); madSide_ = rnd() < .5f ? -1.f : 1.f; }
+  if (st_ == Mood::SHAKE && stT_ >= 3.92f) setMood(Mood::AWAKE);
+  const bool burst = st_ == Mood::SHAKE;
+  Burst beat = burst ? burstAt(stT_) : Burst{};
+  ice_ = burst ? beat.ice : easeSnap(ice_, 0, 20, dt);
   if (st_ == Mood::MAD && stT_ > 2.6f) setMood(Mood::AWAKE);
 
   // Leerlauf unterbricht weder Eingaben noch das Einschlafen.
@@ -182,7 +236,9 @@ void Eye::update(float dt) {
 
   // Blick
   if (stT_ >= .72f) waking_ = false;
-  if (st_ == Mood::DIZZY) {
+  if (burst) {
+    tx_ = beat.x; ty_ = beat.y;
+  } else if (st_ == Mood::DIZZY) {
     // Sanft auslaufende Kreisbewegung, unabhängig vom zitternden Sensor.
     float strength = clamp01(1 - stT_ / 2.8f);
     tx_ = strength * cosf(spin_);
@@ -221,7 +277,7 @@ void Eye::update(float dt) {
   }
   else if (st_ == Mood::SLEEPY) { tx_ = 0; ty_ = .35f; }
   else { tx_ = 0; ty_ = 0; }
-  float k = active ? 36 : st_ == Mood::DIZZY ? 21 : (tiltOn_ ? 12 : 16);
+  float k = burst ? 35 : active ? 36 : st_ == Mood::DIZZY ? 21 : (tiltOn_ ? 12 : 16);
   gx_ = easeSnap(gx_, tx_, k, dt); gy_ = easeSnap(gy_, ty_, k, dt);
 
   float lidT = st_ == Mood::SLEEPY ? .55f + .08f * sinf(stT_ * 1.6f)
@@ -230,8 +286,15 @@ void Eye::update(float dt) {
              : st_ == Mood::MAD    ? .30f : 0.0f;
   if (active) lidT = pose.upper;
   if (waking_ && stT_ < .15f) lidT = .53f;
-  lid_ = easeSnap(lid_, lidT, waking_ ? 22 : st_ == Mood::SLEEP ? 2.2f : 9, dt);
-  low_ = easeSnap(low_, st_ == Mood::LOVE ? .38f : pose.lower, 10, dt);
+  if (burst) { lidT = beat.lid; pose.lower = beat.low; }
+  lid_ = easeSnap(lid_, lidT, burst ? 65 : waking_ ? 22 : st_ == Mood::SLEEP ? 2.2f : 9, dt);
+  low_ = easeSnap(low_, st_ == Mood::LOVE ? .38f : pose.lower, burst ? 48 : 10, dt);
+  // Die Hülle folgt den Pupillen mit etwas Verzögerung.
+  followX_ = easeSnap(followX_, gx_, burst ? 23 : 12, dt);
+  followY_ = easeSnap(followY_, gy_, burst ? 23 : 12, dt);
+  float stretch = .32f*(scale_-1) - .22f*lid_ - .16f*low_
+                + .06f*fabsf(gy_) + .19f*ice_*(1-lid_);
+  flex_ = easeSnap(flex_, stretch, burst ? 34 : 16, dt);
   heart_ = easeSnap(heart_, st_ == Mood::LOVE ? 1 : 0, 12, dt);
   dz_ = easeSnap(dz_, st_ == Mood::DIZZY ? 1 : 0, 8, dt);
   if (st_ == Mood::DIZZY || dz_ > .05f) {
@@ -249,12 +312,19 @@ void Eye::update(float dt) {
 
 void Eye::prepare() {
   Pre &p = p_;
-  p.ox = CX; p.oy = CX - 7; p.rx = (float)c_.eyeRadiusX; p.ry = (float)c_.eyeRadiusY; p.R = (float)c_.irisRadius;
-  p.ix = p.ox + gx_ * c_.gazeRange; p.iy = p.oy + .09f*p.ry + gy_ * c_.gazeRange;
-  p.pr = c_.pupilRadius * scale_ * (st_ == Mood::SLEEPY ? 1.15f : 1.0f) * (1 - .2f * mad_);
+  p.ox = CX + 11*followX_; p.oy = CX - 7 + 10*followY_;
+  p.split = (int)(p.ox+.5f);
+  p.rx = c_.eyeRadiusX * (1-.32f*flex_);
+  p.ry = c_.eyeRadiusY * (1+flex_);
+  p.R = (float)c_.irisRadius;
+  p.ix = p.ox + gx_ * (c_.gazeRange+ice_*19);
+  p.iy = p.oy + (.09f-.24f*ice_)*p.ry + gy_ * (c_.gazeRange+ice_*14);
+  p.pr = c_.pupilRadius * scale_ * (1+.13f*ice_) * (st_ == Mood::SLEEPY ? 1.15f : 1.0f) * (1 - .2f * mad_);
   p.irx = 1.0f / p.rx; p.iry = 1.0f / p.ry;
   float m = 1.5f / fminf(p.rx, p.ry);
   p.eIn2 = (1 - m) * (1 - m); p.eOut2 = (1 + m) * (1 + m);
+
+  buildSpans();
 
   // bei lid=0 liegt das Lid ganz über dem Auge (kein abgeschnittener Rand)
   float lidY = p.oy - p.ry - 22 * (1 - lid_) + lid_ * (p.ry * 2 + 40);
@@ -273,9 +343,14 @@ void Eye::prepare() {
 
   from565(c_.colWhite, p.white); from565(c_.colIris, p.iris); from565(c_.colHeart, p.heartC);
 
+  if (ice_ > 0) {
+    const float frost[3] = {176,224,255}, blue[3] = {32,92,168};
+    mix3(p.iris,frost,ice_); mix3(p.white,blue,ice_);
+  }
+
   // Lidkanten hängen nur von der Spalte ab -> einmal pro Bild statt pro Pixel
   for (int x = 0; x < 466; x++) {
-    float side = x < 233 ? -1.f : 1.f;
+    float side = x < p.split ? -1.f : 1.f;
     float px = x + .5f - side * (p.rx + 6), dx = px - p.ox;
     float t = px * (1.0f / 466.0f), bez = 2 * t * (1 - t);
     float yl = p.lidY0 + bez * (p.lidYc - p.lidY0);
@@ -290,7 +365,7 @@ void Eye::prepare() {
   // für den schnellen Zeichner: Irismitte je Auge, aktuelle Teile auswählen
   for (int e = 0; e < 2; e++) {
     float side = e ? 1.f : -1.f;
-    af_[e] = p.ix + side * (p.rx + 6) - side * .29f * p.rx - .5f;
+    af_[e] = p.ix + side * (p.rx + 6) - side * (.29f-.21f*ice_) * p.rx - .5f;
     ax_[e] = (int16_t)lrintf(af_[e]);
   }
   ayf_ = p.iy - .5f; ay_ = (int16_t)lrintf(ayf_);
@@ -371,8 +446,59 @@ template <class MK> static inline uint8_t maskAt(const MK *mp, int dx, int dy) {
   return m.a[v * m.w + u];
 }
 
+// Gleichfarbige Kacheln bleiben im Display-RAM. Klasse 0 enthält eine
+// Kante oder Mischfarbe und muss bei jeder Bewegung übertragen werden.
+bool Eye::classify(Coverage &map) const {
+  if (zAny_ || p_.lineOn || heart_ != 0 || dz_ != 0 || !sprites_) return false;
+  map.tint = ice_;
+  const float radius = TILE*.707107f + .5f;
+  float outer = prr_+radius, inner = fmaxf(0,prr_-radius);
+  for (int i=0; i<GRID; ++i) {
+    int x=i*TILE, right=x+TILE-1;
+    if (right>465) right=465;
+    float minTop=500, maxTop=-500, minBottom=500, maxBottom=-500;
+    for (int col=x; col<=right; ++col) {
+      float a=ylid_[col], b=p_.lowOn ? ylow_[col] : 500;
+      if (a<minTop) minTop=a;
+      if (a>maxTop) maxTop=a;
+      if (b<minBottom) minBottom=b;
+      if (b>maxBottom) maxBottom=b;
+    }
+    int e=x>=p_.split;
+    float dx=x+(TILE-1)*.5f-af_[e];
+    for (int j=0; j<GRID; ++j) {
+      int y=j*TILE, bottom=y+TILE-1;
+      if (bottom>465) bottom=465;
+      uint8_t &cell=map.cells[j][i];
+      cell=1; // schwarz
+      if (bottom+1<=minTop || y>=maxBottom) continue;
+      if ((right>=p_.split)!=e) { cell=0; continue; }
+      bool inside=true, outside=true;
+      for (int row=y; row<=bottom; ++row) {
+        const Span &s=spans_[row][e];
+        if (right>=s.o0 && x<=s.o1) outside=false;
+        if (x<s.i0 || right>s.i1) inside=false;
+        if (!outside && !inside) break;
+      }
+      if (outside) continue;
+      cell=0;
+      if (!inside || y<maxTop || bottom+1>minBottom) continue;
+      float dy=y+(TILE-1)*.5f-ayf_, d2=dx*dx+dy*dy;
+      if (d2>outer*outer) cell=2;
+      if (d2<inner*inner) cell=3;
+    }
+  }
+  return true;
+}
+
+uint32_t Eye::outlineKey() const {
+  uint32_t h = hmix(2166136261u,followX_,16777216);
+  h = hmix(h,followY_,16777216);
+  h = hmix(h,flex_,16777216);
+  return hmix(h,ice_,16777216);
+}
 uint32_t Eye::shapeKey() const {
-  uint32_t h = 2166136261u;
+  uint32_t h = outlineKey();
   h = hmix(h, lid_, 8192); h = hmix(h, low_, 8192); h = hmix(h, mad_, 8192);
   h = hmix(h, (float)st_, 1); h = hmix(h, sprites_ ? 1.f : 0.f, 1);
   return h;
@@ -478,9 +604,9 @@ void Eye::renderRow(int y, int x0, int x1, uint16_t *out, int step) const {
   const int turn = curSpiral_ ? ((int)(spin_ * (2 * SPIRAL_STEPS / PI_F) + .5f) / SPIRAL_STEPS) & 3 : 0;
   const bool flat = pupilFlat && lid_ == 0 && !p.lowOn && p.madDip == 0;
   // Innenbereich einer Pupillen-Zeile in drei Farbflächen und zwei AA-Ränder teilen.
-  const Span &span = spans_[y][x0 >= 233];
-  if (flat && (x0 >= 233) == (x1 >= 233) && x0 >= span.i0 && x1 <= span.i1) {
-    const float cx = af_[x0 >= 233];
+  const Span &span = spans_[y][x0 >= p.split];
+  if (flat && (x0 >= p.split) == (x1 >= p.split) && x0 >= span.i0 && x1 <= span.i1) {
+    const float cx = af_[x0 >= p.split];
     int x = x0;
     auto fillTo = [&](int end, const uint16_t *palette) {
       if (end > x1+1) end = x1+1;
@@ -506,7 +632,7 @@ void Eye::renderRow(int y, int x0, int x1, uint16_t *out, int step) const {
   }
   const bool solidSpin = curSpiral_ && p.spiralA == 1 && !curHeart_;
   for (int x = x0; x <= x1; x++, out += step) {
-    const int e = x >= 233;
+    const int e = x >= p.split;
     const Span &sp = spans_[y][e];
     if (x < sp.o0 || x > sp.o1) { *out = 0; continue; }
     // Bei offenen Augen nur die weichen Ränder einzeln mischen.
@@ -571,8 +697,8 @@ void Eye::renderRow(int y, int x0, int x1, uint16_t *out, int step) const {
 Rect Eye::contentRect() const {
   const Pre &p = p_;
   float extent = fmaxf(p.rx,p.ry) + 3;
-  float width = p.rx + 6 + extent;
-  Rect r = {(int16_t)(CX-width), (int16_t)(p.oy-extent), (int16_t)(CX+width), (int16_t)(p.oy+extent)};
+  float width = p.rx + 9 + sqrtf(.912668f*p.rx*p.rx + .087332f*p.ry*p.ry);
+  Rect r = {(int16_t)(p.ox-width), (int16_t)(p.oy-extent), (int16_t)(p.ox+width), (int16_t)(p.oy+extent)};
   for (auto &z : zs_) if (z.on) {
     float sz = z.s + z.t * 8, zx = z.x + z.t * 22 + sinf(z.t * 3) * 8, zy = z.y - z.t * 30;
     int16_t a = (int16_t)(zx - 4), b = (int16_t)(zy - sz * .55f - 4), c = (int16_t)(zx + sz * .55f + 4), d = (int16_t)(zy + 4);
@@ -591,12 +717,12 @@ Rect Eye::contentRect() const {
 uint16_t Eye::shade(int x, int y) const {
   const Pre &p = p_;
   // Jede Displayhälfte hat ihr eigenes Auge. Die Pupillen schauen leicht nach innen.
-  float side = x < 233 ? -1.f : 1.f;
+  float side = x < p.split ? -1.f : 1.f;
   float px = x + .5f - side*(p.rx+6), py = y + .5f;
   float col[3] = {0, 0, 0};
   float dx = px - p.ox, dy = py - p.oy;
   const bool extras = p.lineOn || zAny_;   // Schlaf-Linie oder Zs: dann keine Abkürzungen
-  const Span &sp = spans_[y][x >= 233];
+  const Span &sp = spans_[y][x >= p.split];
   float eyeCov;
   if (x < sp.o0 || x > sp.o1) {
     if (!extras) return 0;                 // schnell: außerhalb der Augen ist alles schwarz
@@ -612,7 +738,7 @@ uint16_t Eye::shade(int x, int y) const {
   }
 
   if (eyeCov > 0) {
-    float idx = px - p.ix + side*.29f*p.rx, idy = py - p.iy;
+    float idx = px - p.ix + side*(.29f-.21f*ice_)*p.rx, idy = py - p.iy;
     float d2 = idx*idx + idy*idy;
     float bound = p.heartOn ? 2*p.hk : fmaxf(p.R+7,p.pr+1);
     if (!extras) {

@@ -5,7 +5,7 @@
 #include "eye_config.h"
 #include "motions.h"
 
-enum class Mood : uint8_t { AWAKE, LOVE, DIZZY, MAD, SLEEPY, SLEEP };
+enum class Mood : uint8_t { AWAKE, LOVE, SHAKE, DIZZY, MAD, SLEEPY, SLEEP };
 const char *moodName(Mood m);
 void eyeSeed(uint32_t seed);
 
@@ -19,7 +19,8 @@ public:
   void tap();                    // antippen -> verliebt
   void react(Motion motion);
   void cancelMotion() { motion_ = Motion::Count; nextAct_ = 6; }
-  void shake();                  // geschüttelt -> schwindelig -> sauer
+  void dizzy();
+  void shake();                  // geschüttelt -> eisblauer Blickwechsel
   void poke();                   // irgendeine Bewegung/Berührung: weckt auf
   void forceSleepy();
   void setTilt(bool active, float x, float y);
@@ -42,6 +43,10 @@ public:
   // Fingerabdruck des Bildes: gleich = nichts hat sich bewegt, Neuzeichnen unnötig
   uint32_t visualKey() const;
   // Fingerabdrücke einzelner Bildteile (gleich = dieser Teil hat sich nicht verändert):
+  uint32_t outlineKey() const;
+  static constexpr int TILE = 16, GRID = (466+TILE-1)/TILE;
+  struct Coverage { uint8_t cells[GRID][GRID]; float tint; };
+  bool classify(Coverage &map) const;
   uint32_t shapeKey() const;     // Lider, Stimmung -> ändert sich: alles neu zeichnen
   uint32_t overlayKey() const;   // Blick, Pupille, Herz, Spirale -> nur overlayRect()
   uint32_t zKey() const;         // Schlaf-Zs -> nur zRect()
@@ -63,6 +68,7 @@ private:
   // animierte Werte
   float gx_ = 0, gy_ = 0, tx_ = 0, ty_ = 0;
   float lid_ = 0, low_ = 0, heart_ = 0, dz_ = 0, mad_ = 0, spin_ = 0, dim_ = 1;
+  float followX_ = 0, followY_ = 0, flex_ = 0, ice_ = 0;
   float glanceIn_ = 1.5f;
   bool looking_ = false, secondLook_ = false, waking_ = false;
   Rect zBounds_ = {0, 0, -1, -1};
@@ -73,6 +79,7 @@ private:
 
   // pro Frame vorberechnet
   struct Pre {
+    int split;
     float ox, oy, rx, ry, ix, iy, R, pr, eIn2, eOut2, irx, iry;
     float lidY0, lidYc, madDip, lowY0, lowYc;
     bool lowOn, heartOn, spiralOn, lineOn;
@@ -82,7 +89,6 @@ private:
   } p_;
 
   // --- Beschleunigung (alles einmalig bzw. pro Bild vorberechnet) ---
-  float e2At(int x, int y) const;          // Lage eines Pixels relativ zur Augen-Ellipse
   void buildSpans();
   struct Span { int16_t o0, o1, i0, i1; };  // pro Zeile: außen = Rand, innen = sicher im Auge
   Span spans_[466][2];

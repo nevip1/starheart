@@ -10,7 +10,7 @@ struct EyeConfig {
   int   gazeRange    = 18;    // max. Blickversatz in px
   int   sleepAfter_s = 45;
   int   brightness   = 217;   // 0..255
-  uint16_t colIris   = 0x1372;  // RGB565 #106c90
+  uint16_t colIris   = 0x11D5;  // RGB565 #1038a8
   uint16_t colWhite  = 0x0000;  // Pupillen #000000
   uint16_t colHeart  = 0xFAF2;  // RGB565 #ff5c93
 };

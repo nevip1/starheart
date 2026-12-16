@@ -1,6 +1,6 @@
 // Starheart – Firmware V1
 // Auge schaut sich um, folgt der Neigung, Herz beim Antippen,
-// schwindelig + danach sauer beim Schütteln, wird müde und schläft ein.
+// eisblaue Schreckreaktion beim Schütteln, wird müde und schläft ein.
 //
 // Serielle Befehle (VS Code: Stecker-Symbol "Serial Monitor", 115200 Baud):
 //   t = antippen   s = schütteln   z = müde   i = Sensorwerte   r0..r3 = Drehung testen
@@ -141,18 +141,49 @@ static Rect s_prevFull = {0, 0, -1, -1}, s_prevOv[2] = {{0, 0, -1, -1}, {0, 0, -
 static uint32_t s_kShape = 0, s_kOv = 0, s_kZ = 0;
 static bool s_force = true;                  // nach Drehung/Aufwachen: sicher alles neu
 // Zeichnet nur, was sich verändert hat. Gibt true zurück, wenn etwas gezeichnet wurde.
+// Benachbarte Kacheln bündeln, damit nicht jede Kante einen eigenen
+// QSPI-Auftrag benötigt. Alte UND neue Mischkacheln werden gezeichnet.
+static void drawChanges(const Eye::Coverage &a, const Eye::Coverage &b) {
+  constexpr int N=Eye::GRID, T=Eye::TILE;
+  uint32_t rows[N]={};
+  for (int y=0; y<N; ++y)
+    for (int x=0; x<N; ++x) {
+      uint8_t c=b.cells[y][x];
+      if (!c || a.cells[y][x]!=c || (c!=1 && a.tint!=b.tint)) rows[y] |= 1u<<x;
+    }
+  for (int y=0; y<N; ++y) while (rows[y]) {
+    int x=__builtin_ctz(rows[y]), end=x+1;
+    while (end<N && (rows[y] & (1u<<end))) ++end;
+    uint32_t mask=(1u<<end)-(1u<<x);
+    int bottom=y;
+    do { rows[bottom++] &= ~mask; }
+    while (bottom<N && (rows[bottom]&mask)==mask);
+    drawRect({(int16_t)(x*T),(int16_t)(y*T),
+              (int16_t)min(465,end*T-1),(int16_t)min(465,bottom*T-1)});
+  }
+}
 static bool drawFrame() {
   uint32_t kShape = eye.shapeKey(), kOv = eye.overlayKey(), kZ = eye.zKey();
   if (!s_force && kShape == s_kShape && kOv == s_kOv && kZ == s_kZ) return false;
   eye.prepare();
   Rect ov[2] = {eye.overlayRect(0), eye.overlayRect(1)}, z = eye.zRect();
   bool drew = false;
+  static uint32_t oldOutline;
+  uint32_t outline = eye.outlineKey();
   static Rect oldTop, oldBottom, oldCore[2];
   static bool hadBands = false;
   static Mood prevMood = Mood::AWAKE;
   Rect top = {}, bottom = {}, core[] = {eye.solidCore(0), eye.solidCore(1)};
   bool hasBands = eye.lidBands(top, bottom);
-  if (!s_force && kShape != s_kShape && hasBands && hadBands && prevMood == eye.mood()) {
+  static Eye::Coverage maps[2];
+  static int current=0;
+  static bool hadMap=false;
+  bool mapped=eye.classify(maps[current]);
+  if (!s_force && mapped && hadMap && outline!=oldOutline) {
+    drawChanges(maps[current^1],maps[current]);
+    s_prevFull=eye.contentRect();
+    drew=true;
+  } else if (!s_force && kShape != s_kShape && outline == oldOutline && hasBands && hadBands && prevMood == eye.mood()) {
     Rect bounds = eye.contentRect();
     auto sweep = [&](Rect a, Rect b) {
       Rect dirty = unite(a,b);
@@ -196,6 +227,8 @@ static bool drawFrame() {
       drew = true;
     }
   }
+  current ^= 1; hadMap=mapped;
+  oldOutline = outline;
   oldCore[0] = core[0]; oldCore[1] = core[1];
   oldTop = top; oldBottom = bottom; hadBands = hasBands; prevMood = eye.mood();
   s_prevOv[0] = ov[0]; s_prevOv[1] = ov[1]; s_prevZ = z;
@@ -310,6 +343,7 @@ static void handleSerial() {
     }
     else if (c == 't') eye.tap();
     else if (c == 's') eye.shake();
+    else if (c == 'd') eye.dizzy();
     else if (c == 'z') eye.forceSleepy();
     else if (c == 'i') Serial.printf("IMU ax=%.2f ay=%.2f az=%.2f g | Stimmung: %s\n", g_ax, g_ay, g_az, moodName(eye.mood()));
     last = c;
@@ -394,7 +428,7 @@ void loop() {
   }
 
   eye.update(dt);
-  if (eye.wantsBuzz()) motor::buzz(eye.mood() == Mood::DIZZY ? 220 : 70);
+  if (eye.wantsBuzz()) motor::buzz(eye.mood() == Mood::DIZZY ? 220 : eye.mood() == Mood::SHAKE ? 135 : 70);
   motor::update();
 
   if (lastMood == Mood::SLEEP && eye.mood() != Mood::SLEEP) nextFrame = now;
