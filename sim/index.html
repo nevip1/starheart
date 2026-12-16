@@ -76,6 +76,8 @@ main{max-width:1240px;margin:0 auto;padding:12px 16px 40px;display:grid;grid-tem
 <button id="bSleep" class="alt">Sofort müde</button>
 <button id="bNight" class="alt">Nacht: aus</button>
 </div>
+<details><summary>12 Reaktionen testen</summary>
+<div class="acts" id="reactions"></div></details>
 <div class="tilt">
 <div class="pad" id="pad" tabindex="0" aria-label="Kippen: ziehen oder Pfeiltasten"><i id="knob"></i></div>
 <p>Kippen: Punkt ziehen (oder Pfeiltasten). Die Augen schauen in die Richtung, in die der Stern geneigt ist – so wie später mit dem Bewegungssensor. Du kannst auch direkt auf dem Display ziehen.</p>
@@ -112,8 +114,10 @@ main{max-width:1240px;margin:0 auto;padding:12px 16px 40px;display:grid;grid-tem
 <ol>
 <li><b>Wach:</b> schaut nach links oder rechts, manchmal gleich zur anderen Seite und dann zurück zur Mitte.</li>
 <li><b>Antippen:</b> Herzpupillen, die Augen lächeln, kurzes Brummen vom Motor.</li>
+<li><b>Doppeltippen:</b> Jubel. Langes Drücken oder Streicheln löst Kuscheln aus.</li>
+<li><b>Schnell wischen:</b> hoch für Staunen, runter für Trauer, seitlich für Frösteln.</li>
 <li><b>Kippen:</b> Blick folgt der Neigung aus dem Bewegungssensor.</li>
-<li><b>Schütteln:</b> drehende Spiralen, danach kurz benommen.</li>
+<li><b>Schütteln:</b> drehende Spiralen, danach ein beleidigter Blick.</li>
 <li><b>Lange nichts los:</b> erst müde, dann Schlaf, Display gedimmt. Nachts schneller müde.</li>
 </ol>
 </div>
@@ -171,26 +175,65 @@ const HINT={wach:'schaut sich neugierig um',verliebt:'Herzpupille nach dem Antip
 let st=S.AWAKE,stT=0,idle=0,night=false;
 const A={gx:0,gy:0,tx:0,ty:0,lid:0,lidT:0,low:0,lowT:0,heart:0,heartT:0,spin:0,dz:0,dzT:0,dim:1,dimT:1};
 let glanceIn=1.5,looking=false,secondLook=false,waking=false,tilt={x:0,y:0},tiltOn=false,zs=[];
-const setState=s=>{st=s;stT=0;glanceIn=1.5;looking=secondLook=waking=false;if(s!==S.SLEEP)zs=[];$('stateName').textContent=s;$('stateHint').textContent=HINT[s]};
+// Zeiten in ms, Blick x/y, Pupillengröße und beide Lider in Prozent (src/motions.h).
+const motions={"Staunen":[[0,0,0,100,0,0],[160,0,-55,65,0,0],[460,0,-75,121,0,0],[900,0,-60,116,0,0],[1230,0,0,100,0,0]],"Fliegenjagd":[[0,0,0,100,0,0],[250,-86,-40,87,0,0],[580,-20,-90,87,0,0],[840,72,-36,87,0,0],[1110,81,31,96,0,0],[1350,11,45,103,0,0],[1530,39,-60,75,0,0],[1860,0,0,100,0,0]],"Schüchtern":[[0,0,0,100,0,0],[280,62,54,112,23,5],[950,65,48,112,23,5],[1090,0,-42,118,9,12],[1370,0,-42,118,9,12],[1590,50,45,109,19,10],[1920,0,0,100,0,0]],"Augenrollen":[[0,0,0,100,0,0],[260,-88,15,94,29,0],[480,-65,-63,94,21,0],[670,0,-92,94,16,0],[850,67,-59,94,21,0],[1100,86,8,94,29,0],[1490,86,8,94,29,0],[1820,0,0,100,0,0]],"Nicken":[[0,0,0,100,0,0],[170,0,-48,107,0,8],[340,0,60,101,16,0],[510,0,-48,107,0,8],[680,0,60,101,16,0],[870,0,-16,108,0,17],[1200,0,0,100,0,0]],"Spähen":[[0,0,0,100,0,0],[300,-70,0,83,32,14],[680,-70,0,83,32,14],[860,77,-20,83,32,14],[1300,77,-20,83,32,14],[1480,0,-20,111,0,0],[1810,0,0,100,0,0]],"Jubel":[[0,0,0,100,0,0],[120,0,28,76,15,0],[320,-37,-62,119,0,37],[530,0,5,96,0,15],[730,37,-72,120,0,38],[920,0,5,99,0,16],[1110,0,-55,117,0,32],[1370,0,-55,117,0,32],[1700,0,0,100,0,0]],"Kuscheln":[[0,0,0,100,0,0],[390,-54,-23,108,15,43],[810,59,-32,112,12,46],[1260,-42,-23,108,15,43],[1700,0,-27,115,8,36],[2030,0,0,100,0,0]],"Traurig":[[0,0,0,100,0,0],[170,0,-34,86,0,0],[540,0,68,124,27,0],[1310,0,68,124,27,0],[1530,-57,37,120,19,0],[1780,-57,37,120,19,0],[2050,0,72,123,30,0],[2380,0,0,100,0,0]],"Nervös":[[0,0,0,100,0,0],[130,0,-25,59,0,0],[300,-89,-23,64,0,0],[580,-89,-23,64,0,0],[740,86,12,68,0,0],[960,86,12,68,0,0],[1120,-48,-41,58,0,0],[1280,52,-41,58,0,0],[1500,0,44,77,13,0],[1830,0,0,100,0,0]],"Frösteln":[[0,0,0,100,0,0],[160,0,25,78,18,8],[240,34,37,78,18,8],[325,-34,13,78,18,8],[410,34,37,78,18,8],[495,-34,13,78,18,8],[580,34,37,78,18,8],[665,-34,13,78,18,8],[750,34,37,78,18,8],[835,-34,13,78,18,8],[920,34,37,78,18,8],[1005,-34,13,78,18,8],[1090,34,37,78,18,8],[1175,-34,13,78,18,8],[1260,34,37,78,18,8],[1345,-34,13,78,18,8],[1540,0,41,85,22,10],[1870,0,0,100,0,0]],"Erschrecken":[[0,0,0,100,0,0],[120,0,-72,49,0,0],[460,0,-72,49,0,0],[660,-69,-38,80,0,0],[930,-69,-38,80,0,0],[1090,46,-12,89,0,0],[1420,0,0,100,0,0]]};
+const names=Object.keys(motions);
+let action=null,elapsed=0,nextAct=6,lastTap=-Infinity;
+A.scale=1;
+function play(i,manual=true){
+ if(manual){idle=0;setState(S.AWAKE)}
+ elapsed=0;action=motions[names[i]];$('stateHint').textContent=names[i];
+}
+names.forEach((name,i)=>{
+ const b=document.createElement('button');b.textContent=name;b.className='alt';
+ b.onclick=()=>play(i);$('reactions').appendChild(b);
+});
+function sample(dt){
+ if(!action)return null;
+ elapsed+=1000*dt;
+ for(let i=1;i<action.length;i++){
+   const a=action[i-1],b=action[i];
+   if(elapsed>=b[0])continue;
+   let t=(elapsed-a[0])/(b[0]-a[0]);t=t*t*(3-2*t);
+   return a.map((v,k)=>(v+(b[k]-v)*t)*.01);
+ }
+ action=null;nextAct=5+Math.random()*5;looking=secondLook=false;glanceIn=1.6;
+ $('stateHint').textContent=HINT[st];return null;
+}
+const setState=s=>{action=null;nextAct=6;st=s;stT=0;glanceIn=1.5;looking=secondLook=waking=false;if(s!==S.SLEEP)zs=[];$('stateName').textContent=s;$('stateHint').textContent=HINT[s]};
 const poke=()=>{idle=0;if(st===S.SLEEP||st===S.SLEEPY){setState(S.AWAKE);waking=true}};
 const tap=()=>{const was=st;poke();if(was===S.SLEEP){A.lidT=0;return}setState(S.LOVE);buzz()};
 const shake=()=>{poke();if(st===S.DIZZY){stT=0;return}setState(S.DIZZY);buzz()};
 function buzz(){const s=$('stage');s.animate([{transform:'translate(0,0)'},{transform:'translate(-3px,1px)'},{transform:'translate(3px,-1px)'},{transform:'translate(-2px,0)'},{transform:'translate(0,0)'}],{duration:220})}
-$('screen').addEventListener('click',()=>{if(!dragged&&!wakeTap)tap()});
+
 $('screen').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();tap()}});
 $('bTap').onclick=tap;$('bShake').onclick=shake;
 $('bSleep').onclick=()=>{idle=P.sleepAfter;setState(S.SLEEPY)};
 $('bNight').onclick=()=>{night=!night;$('bNight').textContent='Nacht: '+(night?'an':'aus');poke()};
 // tilt pad + drag on screen
 let dragged=false,wakeTap=false;
-function bindDrag(el,fromEvent){let on=false,sx=0,sy=0;
- el.addEventListener('pointerdown',e=>{on=true;dragged=false;wakeTap=st===S.SLEEP;sx=e.clientX;sy=e.clientY;el.setPointerCapture(e.pointerId);fromEvent(e)});
- el.addEventListener('pointermove',e=>{if(!on)return;if(Math.hypot(e.clientX-sx,e.clientY-sy)>6)dragged=true;if(dragged||el.id==='pad')fromEvent(e)});
- const up=()=>{on=false;tiltOn=false;setKnob(0,0)};el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up)}
+function bindDrag(el,fromEvent){let on=false,sx=0,sy=0,start,travel,prevX;
+ el.addEventListener('pointerdown',e=>{on=true;start=performance.now();travel=0;prevX=e.clientX;dragged=false;wakeTap=st===S.SLEEP;sx=e.clientX;sy=e.clientY;el.setPointerCapture(e.pointerId);fromEvent(e)});
+ el.addEventListener('pointermove',e=>{if(!on)return;travel+=Math.abs(e.clientX-prevX);prevX=e.clientX;if(Math.hypot(e.clientX-sx,e.clientY-sy)>6)dragged=true;if(dragged||el.id==='pad')fromEvent(e)});
+ const up=e=>{
+   if(!on)return;
+   on=false;tiltOn=false;setKnob(0,0);
+   if(el.id!=='screen'||wakeTap||e.type==='pointercancel')return;
+   const now=performance.now(),held=now-start,scale=W/el.getBoundingClientRect().width;
+   const dy=(e.clientY-sy)*scale;travel*=scale;
+   if(!dragged&&held>=700)play(7);
+   else if(!dragged){
+     if(now-lastTap<380){play(6);lastTap=-Infinity}
+     else{tap();lastTap=now}
+   }else if(travel>480)play(7);
+   else if(held<650&&dy>155)play(8);
+   else if(held<650&&dy< -155)play(0);
+   else if(held<450&&travel>195)play(10);
+ };el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up)}
 function vec(e,el){const r=el.getBoundingClientRect();let x=(e.clientX-r.left)/r.width*2-1,y=(e.clientY-r.top)/r.height*2-1;const m=Math.hypot(x,y);if(m>1){x/=m;y/=m}return[x,y]}
 function setKnob(x,y){tilt.x=x;tilt.y=y;$('knob').style.left=(57+x*57)+'px';$('knob').style.top=(57+y*57)+'px'}
 bindDrag($('pad'),e=>{const[x,y]=vec(e,$('pad'));tiltOn=true;setKnob(x,y);poke()});
-bindDrag($('screen'),e=>{const[x,y]=vec(e,$('screen'));tiltOn=true;setKnob(x,y);poke()});
+bindDrag($('screen'),e=>{if(action){action=null;nextAct=6;$('stateHint').textContent=HINT[st]}const[x,y]=vec(e,$('screen'));tiltOn=true;setKnob(x,y);poke()});
 $('pad').addEventListener('keydown',e=>{const d={ArrowLeft:[-.5,0],ArrowRight:[.5,0],ArrowUp:[0,-.5],ArrowDown:[0,.5]}[e.key];if(!d)return;e.preventDefault();tiltOn=true;setKnob(Math.max(-1,Math.min(1,tilt.x+d[0])),Math.max(-1,Math.min(1,tilt.y+d[1])));poke();clearTimeout(bindDrag.t);bindDrag.t=setTimeout(()=>{tiltOn=false;setKnob(0,0)},1200)});
 
 const ease=(v,t,k,dt)=>v+(t-v)*(1-Math.exp(-k*dt));
@@ -202,12 +245,15 @@ function update(dt){
  if(st===S.LOVE&&stT>2.4)setState(S.AWAKE);
  if(st===S.DIZZY&&stT>2.8){setState(S.MAD);A.side=Math.random()<.5?-1:1}
  if(st===S.MAD&&stT>2.6)setState(S.AWAKE);
+ if(st===S.AWAKE&&!tiltOn&&!action&&(nextAct-=dt)<=0)play(Math.floor(Math.random()*6),false);
+ const pose=sample(dt);
+ A.scale=ease(A.scale,pose?pose[3]:1,32,dt);
  if(stT>=.72)waking=false;
  // gaze
  if(st===S.DIZZY){
    const strength=Math.max(0,1-stT/2.8);
    A.tx=strength*Math.cos(A.spin);A.ty=.9*strength*Math.sin(A.spin);
- }else if(tiltOn&&st!==S.MAD&&st!==S.SLEEP){A.tx=tilt.x;A.ty=tilt.y;glanceIn=1.8;looking=secondLook=false}
+ }else if(pose){A.tx=pose[1];A.ty=pose[2]}else if(tiltOn&&st!==S.MAD&&st!==S.SLEEP){A.tx=tilt.x;A.ty=tilt.y;glanceIn=1.8;looking=secondLook=false}
  else if(st===S.AWAKE){
    glanceIn-=dt;
    if(waking){A.tx=0;A.ty=stT<.42?-.78:0}
@@ -222,11 +268,12 @@ function update(dt){
  }else if(st===S.LOVE){A.tx=0;A.ty=stT<.22?-.55:stT<.38?.18:0}
  else if(st===S.MAD){A.tx=(A.side||1)*(stT>1.25&&stT<1.65?-.24:.85);A.ty=.1}
  else if(st===S.SLEEPY){A.tx=0;A.ty=.35}else{A.tx=0;A.ty=0}
- A.gx=ease(A.gx,A.tx,st===S.DIZZY?21:tiltOn?12:16,dt);A.gy=ease(A.gy,A.ty,st===S.DIZZY?21:tiltOn?12:16,dt);
+ A.gx=ease(A.gx,A.tx,pose?36:st===S.DIZZY?21:tiltOn?12:16,dt);A.gy=ease(A.gy,A.ty,pose?36:st===S.DIZZY?21:tiltOn?12:16,dt);
  A.lidT=st===S.SLEEPY?.55+.08*Math.sin(stT*1.6):st===S.SLEEP?1:st===S.DIZZY?.12:st===S.MAD?.30:0;
+ if(pose)A.lidT=pose[4];
  if(waking&&stT<.15)A.lidT=.53;
  A.lid=ease(A.lid,A.lidT,waking?22:st===S.SLEEP?2.2:9,dt);
- A.lowT=st===S.LOVE?.38:0;A.low=ease(A.low,A.lowT,10,dt);
+ A.lowT=st===S.LOVE?.38:pose?pose[5]:0;A.low=ease(A.low,A.lowT,10,dt);
  A.heartT=st===S.LOVE?1:0;A.heart=ease(A.heart,A.heartT,12,dt);
  A.dzT=st===S.DIZZY?1:0;A.dz=ease(A.dz,A.dzT,8,dt);
  if(st===S.DIZZY||A.dz>.05){
@@ -249,7 +296,7 @@ function draw(){
  ctx.fillStyle=col.iris;ctx.fillRect(0,0,W,W);
  const ix=ox-side*.29*rx+A.gx*P.gazeRange,iy=oy+.09*ry+A.gy*P.gazeRange;
  // pupil: circle -> heart -> spiral
- const pr=P.pupil*(st===S.SLEEPY?1.15:1)*(1-.2*(A.mad||0));
+ const pr=P.pupil*A.scale*(st===S.SLEEPY?1.15:1)*(1-.2*(A.mad||0));
  if(A.dz>.05){ctx.save();ctx.translate(ix,iy);ctx.rotate(A.spin);ctx.strokeStyle=col.white;ctx.lineWidth=7;ctx.lineCap='round';ctx.beginPath();for(let a=0;a<Math.PI*6;a+=.15){const r=a/(Math.PI*6)*P.iris*.85;ctx.lineTo(Math.cos(a)*r,Math.sin(a)*r)}ctx.globalAlpha=A.dz;ctx.stroke();ctx.restore()}
  ctx.globalAlpha=1-A.dz;
  ctx.fillStyle=col.white;ctx.beginPath();ctx.arc(ix,iy,pr*(1-A.heart*.999),0,Math.PI*2);ctx.fill();

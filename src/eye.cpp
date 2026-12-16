@@ -111,6 +111,7 @@ static inline uint32_t hmix(uint32_t h, float v, float q) {
 }
 uint32_t Eye::visualKey() const {
   uint32_t h = 2166136261u;
+  h = hmix(h, scale_, 8192);
   h = hmix(h, gx_, 8192); h = hmix(h, gy_, 8192);
   h = hmix(h, lid_, 8192); h = hmix(h, low_, 8192); h = hmix(h, heart_, 8192);
   h = hmix(h, dz_, 8192); h = hmix(h, mad_, 8192); h = hmix(h, (float)st_, 1);
@@ -122,6 +123,7 @@ uint32_t Eye::visualKey() const {
 
 void Eye::setMood(Mood m) {
   st_ = m; stT_ = 0;
+  motion_ = Motion::Count; nextAct_ = 6;
   waking_ = looking_ = secondLook_ = false;
   glanceIn_ = 1.5f;
   if (m != Mood::SLEEP) for (auto &z : zs_) z.on = false;
@@ -132,6 +134,11 @@ void Eye::poke() {
     setMood(Mood::AWAKE);
     waking_ = true;
   }
+}
+void Eye::react(Motion motion) {
+  idle_ = 0;
+  setMood(Mood::AWAKE);
+  motion_ = motion; elapsed_ = 0;
 }
 void Eye::tap() {
   Mood was = st_;
@@ -157,6 +164,22 @@ void Eye::update(float dt) {
   if (st_ == Mood::DIZZY && stT_ > 2.8f) { setMood(Mood::MAD); madSide_ = rnd() < .5f ? -1.f : 1.f; }
   if (st_ == Mood::MAD && stT_ > 2.6f) setMood(Mood::AWAKE);
 
+  // Leerlauf unterbricht weder Eingaben noch das Einschlafen.
+  if (st_ == Mood::AWAKE && !tiltOn_ && motion_ == Motion::Count && (nextAct_ -= dt) <= 0) {
+    motion_ = (Motion)((unsigned)(rnd()*6) % 6);
+    elapsed_ = 0;
+  }
+  Pose pose;
+  if (motion_ != Motion::Count) elapsed_ += dt;
+  bool active = sampleMotion(motion_, elapsed_, pose);
+  if (!active && motion_ != Motion::Count) {
+    motion_ = Motion::Count;
+    nextAct_ = 5 + rnd()*5;
+    looking_ = secondLook_ = false;
+    glanceIn_ = 1.6f;
+  }
+  scale_ = easeSnap(scale_, pose.scale, 32, dt);
+
   // Blick
   if (stT_ >= .72f) waking_ = false;
   if (st_ == Mood::DIZZY) {
@@ -164,6 +187,8 @@ void Eye::update(float dt) {
     float strength = clamp01(1 - stT_ / 2.8f);
     tx_ = strength * cosf(spin_);
     ty_ = .9f * strength * sinf(spin_);
+  } else if (active) {
+    tx_ = pose.x; ty_ = pose.y;
   } else if (tiltOn_ && st_ != Mood::SLEEP && st_ != Mood::MAD) {
     tx_ = tiltX_; ty_ = tiltY_;
     glanceIn_ = 1.8f; looking_ = secondLook_ = false;
@@ -196,16 +221,17 @@ void Eye::update(float dt) {
   }
   else if (st_ == Mood::SLEEPY) { tx_ = 0; ty_ = .35f; }
   else { tx_ = 0; ty_ = 0; }
-  float k = st_ == Mood::DIZZY ? 21 : (tiltOn_ ? 12 : 16);
+  float k = active ? 36 : st_ == Mood::DIZZY ? 21 : (tiltOn_ ? 12 : 16);
   gx_ = easeSnap(gx_, tx_, k, dt); gy_ = easeSnap(gy_, ty_, k, dt);
 
   float lidT = st_ == Mood::SLEEPY ? .55f + .08f * sinf(stT_ * 1.6f)
              : st_ == Mood::SLEEP  ? 1.0f
              : st_ == Mood::DIZZY  ? .12f
              : st_ == Mood::MAD    ? .30f : 0.0f;
+  if (active) lidT = pose.upper;
   if (waking_ && stT_ < .15f) lidT = .53f;
   lid_ = easeSnap(lid_, lidT, waking_ ? 22 : st_ == Mood::SLEEP ? 2.2f : 9, dt);
-  low_ = easeSnap(low_, st_ == Mood::LOVE ? .38f : 0, 10, dt);
+  low_ = easeSnap(low_, st_ == Mood::LOVE ? .38f : pose.lower, 10, dt);
   heart_ = easeSnap(heart_, st_ == Mood::LOVE ? 1 : 0, 12, dt);
   dz_ = easeSnap(dz_, st_ == Mood::DIZZY ? 1 : 0, 8, dt);
   if (st_ == Mood::DIZZY || dz_ > .05f) {
@@ -225,7 +251,7 @@ void Eye::prepare() {
   Pre &p = p_;
   p.ox = CX; p.oy = CX - 7; p.rx = (float)c_.eyeRadiusX; p.ry = (float)c_.eyeRadiusY; p.R = (float)c_.irisRadius;
   p.ix = p.ox + gx_ * c_.gazeRange; p.iy = p.oy + .09f*p.ry + gy_ * c_.gazeRange;
-  p.pr = c_.pupilRadius * (st_ == Mood::SLEEPY ? 1.15f : 1.0f) * (1 - .2f * mad_);
+  p.pr = c_.pupilRadius * scale_ * (st_ == Mood::SLEEPY ? 1.15f : 1.0f) * (1 - .2f * mad_);
   p.irx = 1.0f / p.rx; p.iry = 1.0f / p.ry;
   float m = 1.5f / fminf(p.rx, p.ry);
   p.eIn2 = (1 - m) * (1 - m); p.eOut2 = (1 + m) * (1 + m);
@@ -353,7 +379,8 @@ uint32_t Eye::shapeKey() const {
 }
 uint32_t Eye::overlayKey() const {
   uint32_t h = 2166136261u;
-  h = hmix(h, gx_, 8192); h = hmix(h, gy_, 8192); h = hmix(h, heart_, 8192); h = hmix(h, dz_, 8192);
+  h = hmix(h, scale_, 8192);
+  h = hmix(h, gx_, 8192); h = hmix(h, gy_, 8192); h = hmix(h, mad_, 8192); h = hmix(h, heart_, 8192); h = hmix(h, dz_, 8192);
   if (dz_ > .05f) h = hmix(h, fmodf(spin_, 2 * PI_F), 8192);
   if (heart_ > .02f) h = hmix(h, sinf(stT_ * 12), 8192);
   return h;
@@ -383,6 +410,27 @@ Rect Eye::zRect() const {
     if (r.y1 > 465) r.y1 = 465;
   }
   return r;
+}
+
+bool Eye::lidBands(Rect &upper, Rect &lower) const {
+  if (zAny_ || p_.lineOn || st_ == Mood::SLEEP) return false;
+  upper = lower = contentRect();
+  upper.y0 = lower.y0 = 466; upper.y1 = lower.y1 = -1;
+  for (int x = upper.x0; x <= upper.x1; ++x) {
+    const int top = (int)ylid_[x], bottom = p_.lowOn ? (int)ylow_[x] : (int)(p_.oy+p_.ry+4);
+    if (top-2 < upper.y0) upper.y0 = top-2;
+    if (top+2 > upper.y1) upper.y1 = top+2;
+    if (bottom-2 < lower.y0) lower.y0 = bottom-2;
+    if (bottom+2 > lower.y1) lower.y1 = bottom+2;
+  }
+  return true;
+}
+
+// Quadrat knapp innerhalb des voll gedeckten Kreises, auch bei Subpixelbewegung.
+Rect Eye::solidCore(int e) const {
+  if (!sprites_ || heart_ != 0 || dz_ != 0 || prr_ < 28) return {0,0,-1,-1};
+  const int d = (int)((prr_-2)*.7071f);
+  return {(int16_t)(ax_[e]-d),(int16_t)(ay_-d),(int16_t)(ax_[e]+d),(int16_t)(ay_+d)};
 }
 
 Rect Eye::overlayRect(int e) const {
@@ -429,6 +477,33 @@ void Eye::renderRow(int y, int x0, int x1, uint16_t *out, int step) const {
   // Eine Vierteldrehung speichern, den Rest durch Achsentausch lesen.
   const int turn = curSpiral_ ? ((int)(spin_ * (2 * SPIRAL_STEPS / PI_F) + .5f) / SPIRAL_STEPS) & 3 : 0;
   const bool flat = pupilFlat && lid_ == 0 && !p.lowOn && p.madDip == 0;
+  // Innenbereich einer Pupillen-Zeile in drei Farbflächen und zwei AA-Ränder teilen.
+  const Span &span = spans_[y][x0 >= 233];
+  if (flat && (x0 >= 233) == (x1 >= 233) && x0 >= span.i0 && x1 <= span.i1) {
+    const float cx = af_[x0 >= 233];
+    int x = x0;
+    auto fillTo = [&](int end, const uint16_t *palette) {
+      if (end > x1+1) end = x1+1;
+      for (; x < end; ++x, out += step) *out = palette[ybase+(x&3)];
+    };
+    if (fy2 < prOut2) {
+      float outer = sqrtf(prOut2-fy2), inner = sqrtf(fmaxf(0,prIn2-fy2));
+      auto edgeTo = [&](int end) {
+        for (; x < end && x <= x1; ++x, out += step) {
+          float dx=x-cx, a=clamp01(prr_+.5f-sqrtf(dx*dx+fy2));
+          float rgb[3] = {p.iris[0],p.iris[1],p.iris[2]};
+          mix3(rgb,p.white,a);
+          *out = to565(rgb,x,y);
+        }
+      };
+      fillTo((int)(cx-outer),irisD_);
+      edgeTo((int)(cx-inner)+1);
+      fillTo((int)(cx+inner),pupilD_);
+      edgeTo((int)(cx+outer)+1);
+    }
+    fillTo(x1+1,irisD_);
+    return;
+  }
   const bool solidSpin = curSpiral_ && p.spiralA == 1 && !curHeart_;
   for (int x = x0; x <= x1; x++, out += step) {
     const int e = x >= 233;

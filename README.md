@@ -56,7 +56,28 @@ Bewegen oder Berühren weckt es auf. Die Zs verschwinden sofort, die Augen öffn
 
 `t` antippen · `s` schütteln · `z` müde · `i` Sensorwerte · `r0`–`r3` Drehung
 
-Alle 5 Sekunden steht dort auch die Bildrate (Ziel: 30 Bilder/s).
+Alle 5 Sekunden zeigt die Konsole die Anzahl tatsächlich gezeichneter Bilder, Zeichenzeit, Übertragungszeit und verpasste Zeitbudgets. Im Wachzustand sind 60 Bilder/s das Ziel. Bei Stillstand werden keine Bilder übertragen. Mit `b` läuft ein sechssekündiger Blicktest. Dabei den Stern ruhig halten.
+
+### Reaktionen
+
+Im Simulator unter „12 Reaktionen testen“ oder im Serial Monitor per Großbuchstabe ausprobieren.
+
+| Taste | Animation | Auslöser |
+|---|---|---|
+| A | Staunen | Ruhe oder schnell nach oben wischen |
+| B | Fliegenjagd | Ruhe |
+| C | Schüchtern | Ruhe |
+| D | Augenrollen | Ruhe |
+| E | Nicken | Ruhe |
+| F | Spähen | Ruhe |
+| G | Jubel | zweimal innerhalb von 380 ms tippen |
+| H | Kuscheln | mindestens 700 ms halten und loslassen oder hin und her streicheln |
+| I | Traurig | schnell nach unten wischen |
+| J | Nervös | zwei kräftige Rucke |
+| K | Frösteln | schnell seitlich wischen |
+| L | Erschrecken | ein kräftiger Ruck |
+
+Drei Rucke innerhalb von 1,2 Sekunden starten die Spiralen. Die Gesten ersetzen Kamera-, Temperatur- und Geräuscherkennung. Die Bewegungen in `src/motions.h` bestehen aus Zeitpunkten, Blickrichtung, Pupillengröße und Lidpositionen. Die Werte im Simulator stehen in `motions` in derselben Reihenfolge.
 
 ## Probleme beim ersten Bauen
 

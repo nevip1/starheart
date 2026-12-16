@@ -147,27 +147,24 @@ static bool drawFrame() {
   eye.prepare();
   Rect ov[2] = {eye.overlayRect(0), eye.overlayRect(1)}, z = eye.zRect();
   bool drew = false;
-  static Rect prevLid;
-  static bool prevSimple = false;
+  static Rect oldTop, oldBottom, oldCore[2];
+  static bool hadBands = false;
   static Mood prevMood = Mood::AWAKE;
-  Rect lid = {};
-  bool simple = eye.lidBand(lid);
-  if (!s_force && kShape != s_kShape && simple && prevSimple && prevMood == eye.mood()) {
-    // Beim Öffnen der Lider nur den überstrichenen Streifen und bewegte Pupillen senden.
-    Rect dirty = unite(lid, prevLid);
+  Rect top = {}, bottom = {}, core[] = {eye.solidCore(0), eye.solidCore(1)};
+  bool hasBands = eye.lidBands(top, bottom);
+  if (!s_force && kShape != s_kShape && hasBands && hadBands && prevMood == eye.mood()) {
     Rect bounds = eye.contentRect();
-    dirty.y0 = max(dirty.y0, bounds.y0);
-    dirty.y1 = min(dirty.y1, bounds.y1);
-    drawRect(dirty);
-    drew = !dirty.empty();
+    auto sweep = [&](Rect a, Rect b) {
+      Rect dirty = unite(a,b);
+      dirty.y0 = max(dirty.y0, bounds.y0);
+      dirty.y1 = min(dirty.y1, bounds.y1);
+      if (!dirty.empty()) { drawRect(dirty); drew = true; }
+    };
+    sweep(top, oldTop);
+    sweep(bottom, oldBottom);
     if (kOv != s_kOv) {
-      for (int e = 0; e < 2; ++e) {
-        Rect box = unite(ov[e], s_prevOv[e]);
-        if (!dirty.empty() && dirty.y0 <= box.y0 && dirty.y1 >= box.y1 &&
-            dirty.x0 <= box.x0 && dirty.x1 >= box.x1) continue;
-        drawRect(box);
-        drew = true;
-      }
+      for (int e = 0; e < 2; ++e) drawRect(unite(ov[e], s_prevOv[e]));
+      drew = true;
     }
   } else if (s_force || kShape != s_kShape) {
     // Lider/Stimmung geändert: ganzes Bild (plus altes Gebiet, damit keine Reste bleiben)
@@ -177,7 +174,20 @@ static bool drawFrame() {
     drew = true;
   } else {
     if (kOv != s_kOv) {                      // nur Blick/Pupille/Herz/Spirale
-      for (int e = 0; e < 2; e++) drawRect(unite(ov[e], s_prevOv[e]));
+      for (int e = 0; e < 2; ++e) {
+        Rect box = unite(ov[e],s_prevOv[e]);
+        // Unveränderten Kern aussparen. Auf gerade Grenzen nach innen runden.
+        int16_t l = (max(core[e].x0,oldCore[e].x0)+1)&~1;
+        int16_t r = (min(core[e].x1,oldCore[e].x1)+1)&~1;
+        int16_t t = (max(core[e].y0,oldCore[e].y0)+1)&~1;
+        int16_t b = (min(core[e].y1,oldCore[e].y1)+1)&~1;
+        if (l < box.x0 || t < box.y0 || r > box.x1 || b > box.y1 ||
+            r-l < 40 || b-t < 40) { drawRect(box); continue; }
+        drawRect({box.x0,box.y0,box.x1,(int16_t)(t-1)});
+        drawRect({box.x0,b,box.x1,box.y1});
+        drawRect({box.x0,t,(int16_t)(l-1),(int16_t)(b-1)});
+        drawRect({r,t,box.x1,(int16_t)(b-1)});
+      }
       drew = true;
     }
     if (kZ != s_kZ) {                        // nur die Schlaf-Zs
@@ -186,7 +196,8 @@ static bool drawFrame() {
       drew = true;
     }
   }
-  prevLid = lid; prevSimple = simple; prevMood = eye.mood();
+  oldCore[0] = core[0]; oldCore[1] = core[1];
+  oldTop = top; oldBottom = bottom; hadBands = hasBands; prevMood = eye.mood();
   s_prevOv[0] = ov[0]; s_prevOv[1] = ov[1]; s_prevZ = z;
   s_kShape = kShape; s_kOv = kOv; s_kZ = kZ; s_force = false;
   return drew;
@@ -195,27 +206,41 @@ static bool drawFrame() {
 // ---------- Eingaben ----------
 static void handleTouch() {
   static bool down = false, dragged = false, wasAsleep = false;
-  static int16_t sx, sy; static uint32_t t0;
+  static int16_t sx, sy, startY, endY, lastX;
+  static uint32_t t0, lastTap;
+  static int travel;
   int16_t x, y;
   bool on = hasTouch && touch::read(x, y);
   if (on) {
     int lx, ly; physToLog(x, y, lx, ly);
     if (!down) {
       down = true; dragged = false; sx = x; sy = y; t0 = millis();
+      startY = endY = ly; lastX = lx; travel = 0;
       wasAsleep = eye.mood() == Mood::SLEEP;   // aus dem Schlaf: erst nur aufwachen
       eye.poke();
     }
+    endY = ly; travel += abs(lx-lastX); lastX = lx;
     if (abs(x - sx) + abs(y - sy) > 16) dragged = true;
     if (dragged) {                           // Finger ziehen: Auge schaut hinterher
       float gx = (lx - 233) / 170.0f, gy = (ly - 233) / 170.0f, m = sqrtf(gx * gx + gy * gy);
       if (m > 1) { gx /= m; gy /= m; }
+      if (eye.mood() == Mood::AWAKE) eye.cancelMotion();
       eye.setTilt(true, gx, gy);
       eye.poke();
     }
   } else if (down) {
     down = false;
     eye.setTilt(false, 0, 0);
-    if (!dragged && !wasAsleep && millis() - t0 < 700) eye.tap();
+    if (wasAsleep) return;
+    uint32_t now = millis(), held = now-t0;
+    if (!dragged && held >= 700) eye.react(Motion::Nuzzle);
+    else if (!dragged) {
+      if (lastTap && now-lastTap < 380) { eye.react(Motion::Excited); lastTap = 0; }
+      else { eye.tap(); lastTap = now; }
+    } else if (travel > 480) eye.react(Motion::Nuzzle);
+    else if (held < 650 && endY-startY > 155) eye.react(Motion::Sad);
+    else if (held < 650 && startY-endY > 155) eye.react(Motion::Wonder);
+    else if (held < 450 && travel > 195) eye.react(Motion::Shiver);
   }
 }
 
@@ -250,6 +275,8 @@ static void handleImu(float dt) {
   if (jerk > 0.9f && now - lastJolt > 90) {  // kräftiger Ruck
     lastJolt = now; jolts[ji++ & 3] = now;
     int n = 0; for (uint32_t t : jolts) if (t && now - t < 1200) n++;
+    if (n == 1 && eye.mood() == Mood::AWAKE) eye.react(Motion::Startle);
+    if (n == 2 && eye.mood() == Mood::AWAKE) eye.react(Motion::Anxious);
     if (n >= 3) { eye.shake(); memset(jolts, 0, sizeof(jolts)); }
   }
 
@@ -267,6 +294,8 @@ static void handleImu(float dt) {
   else if (tilting) { eye.setTilt(false, 0, 0); tilting = false; }
 }
 
+static bool testing = false;
+static uint32_t testStart, testFrames, testSlow;
 static void handleSerial() {
   static char last = 0;
   while (Serial.available()) {
@@ -274,7 +303,12 @@ static void handleSerial() {
     if (last == 'r' && c >= '0' && c <= '3') {
       rot = c - '0'; disp::fill(0); s_prevFull = {0, 0, -1, -1}; s_force = true;
       Serial.printf("Drehung = %d (in board.h als SCREEN_ROTATION eintragen)\n", rot);
-    } else if (c == 't') eye.tap();
+    } else if (c >= 'A' && c < 'A' + (int)Motion::Count) eye.react((Motion)(c-'A'));
+    else if (c == 'b') {
+      testing = true; testStart = millis(); testFrames = testSlow = 0;
+      eye.react(Motion::Count);
+    }
+    else if (c == 't') eye.tap();
     else if (c == 's') eye.shake();
     else if (c == 'z') eye.forceSleepy();
     else if (c == 'i') Serial.printf("IMU ax=%.2f ay=%.2f az=%.2f g | Stimmung: %s\n", g_ax, g_ay, g_az, moodName(eye.mood()));
@@ -339,6 +373,17 @@ void loop() {
     handleTouch();
   }
 
+  if (testing) {
+    uint32_t ms = millis()-testStart;
+    if (ms < 6000) {
+      eye.setTilt(true,.86f*sinf(ms*.0027f),.49f*cosf(ms*.0039f));
+    } else {
+      testing = false; eye.setTilt(false,0,0);
+      Serial.printf("Blicktest %.1f FPS, %u/%u Bilder ueber 16.67 ms\n",
+                    1000.f*testFrames/ms,(unsigned)testSlow,(unsigned)testFrames);
+    }
+  }
+
   // Lange geschlafen -> Display ganz aus (spart Akku). Bewegung/Berührung weckt.
   if (eye.mood() == Mood::SLEEP) {
     if (!sleepSince) sleepSince = millis();
@@ -369,6 +414,7 @@ void loop() {
     if ((int32_t)(now - nextFrame) >= 0) nextFrame = now + frameUs;
     if (drawFrame()) {
       uint32_t elapsed = micros() - now;
+      if (testing) { ++testFrames; if (elapsed > 16667) ++testSlow; }
       drawUs += elapsed;
       if (elapsed > peakUs) peakUs = elapsed;
       if (elapsed > frameUs) ++overBudget;

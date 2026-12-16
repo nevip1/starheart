@@ -3,6 +3,7 @@
 #pragma once
 #include <stdint.h>
 #include "eye_config.h"
+#include "motions.h"
 
 enum class Mood : uint8_t { AWAKE, LOVE, DIZZY, MAD, SLEEPY, SLEEP };
 const char *moodName(Mood m);
@@ -16,6 +17,8 @@ public:
 
   // Eingaben (Koordinaten im Augen-Bild, 0..465; Neigung -1..1)
   void tap();                    // antippen -> verliebt
+  void react(Motion motion);
+  void cancelMotion() { motion_ = Motion::Count; nextAct_ = 6; }
   void shake();                  // geschüttelt -> schwindelig -> sauer
   void poke();                   // irgendeine Bewegung/Berührung: weckt auf
   void forceSleepy();
@@ -29,19 +32,9 @@ public:
 
   // Bereich (logische Pixel), in dem sich etwas zeigt
   Rect contentRect() const;
-  // Nur im einfachen Zustand bewegt sich ausschließlich die obere Lidkante.
-  bool lidBand(Rect &band) const {
-    if (low_ != 0 || mad_ != 0 || zAny_ || p_.lineOn || st_ == Mood::SLEEP) return false;
-    band = contentRect();
-    float lo = ylid_[band.x0], hi = lo;
-    for (int x = band.x0 + 1; x <= band.x1; ++x) {
-      if (ylid_[x] < lo) lo = ylid_[x];
-      if (ylid_[x] > hi) hi = ylid_[x];
-    }
-    band.y0 = (int16_t)lo - 2;
-    band.y1 = (int16_t)hi + 2;
-    return true;
-  }
+  // Grenzen der beiden Lidkanten und der deckenden Pupillen.
+  bool lidBands(Rect &upper, Rect &lower) const;
+  Rect solidCore(int e) const;
   // Ein Pixel (logische Koordinaten) als RGB565
   uint16_t shade(int x, int y) const;
   // Pro Frame einmal aufrufen, bevor shade() benutzt wird
@@ -62,6 +55,8 @@ public:
 
 private:
   void setMood(Mood m);
+  Motion motion_ = Motion::Count;
+  float elapsed_ = 0, nextAct_ = 6, scale_ = 1;
   EyeConfig c_;
   Mood st_ = Mood::AWAKE;
   float stT_ = 0, idle_ = 0;
