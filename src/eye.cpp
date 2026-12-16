@@ -158,7 +158,7 @@ void Eye::prepare() {
 
 Rect Eye::contentRect() const {
   const Pre &p = p_;
-  Rect r = {(int16_t)(p.ox - p.rx - 2), (int16_t)(p.oy - p.ry - 2), (int16_t)(p.ox + p.rx + 2), (int16_t)(p.oy + p.ry + 2)};
+  Rect r = {(int16_t)(p.ox - p.rx - 6), (int16_t)(p.oy - p.ry - 6), (int16_t)(p.ox + p.rx + 6), (int16_t)(p.oy + p.ry + 6)};
   for (auto &z : zs_) if (z.on) {
     float sz = z.s + z.t * 8, zx = z.x + z.t * 22 + sinf(z.t * 3) * 8, zy = z.y - z.t * 30;
     int16_t a = (int16_t)(zx - 4), b = (int16_t)(zy - sz * .55f - 4), c = (int16_t)(zx + sz * .55f + 4), d = (int16_t)(zy + 4);
@@ -176,8 +176,10 @@ Rect Eye::contentRect() const {
 
 uint16_t Eye::shade(int x, int y) const {
   const Pre &p = p_;
-  static const float DARK[3] = {18, 10, 28};
-  float px = x + .5f, py = y + .5f;
+  static const float DARK[3] = {4, 3, 18};
+  // 58 x 58 wie im Simulator, jeweils die Zellmitte abtasten
+  auto cell = [](int v) { return (((2*v+1)*29/466) + .5f) * (466.f/58); };
+  float px = cell(x), py = cell(y);
   float col[3] = {0, 0, 0};
 
   // --- Augapfel (Ellipse) ---
@@ -193,23 +195,11 @@ uint16_t Eye::shade(int x, int y) const {
   }
 
   if (eyeCov > 0) {
-    // Augenweiß: zum Rand hin etwas dunkler und leicht lila (wirkt rund)
-    float sh = e2 * e2 * .16f;
-    col[0] = p.white[0] - (p.white[0] - p.iris[0] * .55f) * sh;
-    col[1] = p.white[1] - (p.white[1] - p.iris[1] * .55f) * sh;
-    col[2] = p.white[2] - (p.white[2] - p.iris[2] * .55f) * sh;
+    for (int i=0; i<3; ++i) col[i] = p.white[i];
     float idx = px - p.ix, idy = py - p.iy, d2 = idx * idx + idy * idy;
     if (d2 < (p.R + 1) * (p.R + 1)) {
       float d = sqrtf(d2);
-      // Iris mit Verlauf (heller oben links)
-      float fx = px - (p.ix - .3f * p.R), fy = py - (p.iy - .35f * p.R);
-      float t = clamp01((sqrtf(fx * fx + fy * fy) - .1f * p.R) / (1.25f * p.R));
-      float ic[3] = {p.irisL[0] + (p.iris[0] - p.irisL[0]) * t, p.irisL[1] + (p.iris[1] - p.irisL[1]) * t, p.irisL[2] + (p.iris[2] - p.irisL[2]) * t};
-      // dunkler Rand der Iris
-      float rim = clamp01((d - .82f * p.R) / (.18f * p.R));
-      float rk = 1 - .38f * rim * rim;
-      ic[0] *= rk; ic[1] *= rk; ic[2] *= rk;
-      mix3(col, ic, clamp01(p.R - d + .5f));
+      mix3(col, d < .91f*p.R ? p.irisL : p.iris, clamp01(p.R - d + .5f));
       // Spirale (schwindelig)
       if (p.spiralOn && d < .85f * p.R + 4) {
         float a = atan2f(idy, idx) - p.spin;
@@ -227,20 +217,12 @@ uint16_t Eye::shade(int x, int y) const {
       }
       // Lichtpunkte
       static const float W[3] = {255, 255, 255};
-      float hA = .92f * p.pupilA;
-      if (hA > 0) {
-        float qx = px - (p.ix - .38f * p.R), qy = py - (p.iy - .42f * p.R);
-        const float c6 = 0.82533561f, s6 = 0.56464247f;   // cos/sin 0.6
-        float u = (c6 * qx - s6 * qy) / (.2f * p.R), v = (s6 * qx + c6 * qy) / (.15f * p.R);
-        float uv = u * u + v * v;
-        if (uv < 1.3f) mix3(col, W, clamp01(.5f - (sqrtf(uv) - 1) * .15f * p.R) * hA);
-        float cx2 = px - (p.ix + .35f * p.R), cy2 = py - (p.iy + .32f * p.R), cr = .08f * p.R + 1;
-        float c2 = cx2 * cx2 + cy2 * cy2;
-        if (c2 < cr * cr) mix3(col, W, clamp01(.08f * p.R - sqrtf(c2) + .5f) * hA);
-        float sx3 = px - (p.ix - .12f * p.R), sy3 = py - (p.iy - .62f * p.R), sr = .045f * p.R + 1;
-        float s2 = sx3 * sx3 + sy3 * sy3;
-        if (s2 < sr * sr) mix3(col, W, clamp01(.045f * p.R - sqrtf(s2) + .5f) * hA * .8f);
-      }
+      auto shine = [&](float u, float v, float r) {
+        float a = idx-u*p.R, b = idy-v*p.R;
+        if (a*a+b*b < r*r*p.R*p.R) mix3(col, W, p.pupilA);
+      };
+      shine(-.39f, -.43f, .24f);
+      shine(.33f, .34f, .095f);
     }
     // Oberlid (bei "sauer" mit Knick in der Mitte)
     float t = px * (1.0f / 466.0f), bez = 2 * t * (1 - t);
