@@ -60,5 +60,27 @@ int main(){
   e.power(false,true);e.update(.02f);assert(e.personality.low&&e.personality.energy<=.19f);
   e.power(true,false);for(int i=0;i<100;++i)e.update(.02f);
   assert(e.personality.energy>.19f);
+  Eye pet(EyeConfig{});
+  assert(pet.buildSprites());
+  for(int i=0;i<180;++i){pet.stroke(1);pet.update(1.f/60);}
+  assert(pet.comfort()==0);
+  float initial=pet.personality.trust;
+  for(int i=0;i<120;++i) {
+    pet.stroke(9);pet.update(1.f/60);
+    if(i==32)assert(pet.comfort()>.2f&&pet.comfort()<.5f);
+  }
+  assert(pet.comfort()>.95f&&pet.personality.trust>initial);
+  pet.finishPet();
+  for(int i=0;i<60;++i)pet.update(1.f/60);
+  assert(pet.comfort()>.95f&&pet.mood()==Mood::AWAKE&&pet.zRect().empty());
+  pet.prepare();
+  int visible=0;uint16_t pixels[466];
+  for(int y=0;y<466;++y) {
+    pet.renderRow(y,0,465,pixels,1);
+    for(auto pixel:pixels)if(pixel)++visible;
+  }
+  assert(visible>3000&&visible<8000);
+  for(int i=0;i<180;++i)pet.update(1.f/60);
+  assert(pet.comfort()<.01f);
   puts("Behavior tests OK");
 }

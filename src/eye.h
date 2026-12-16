@@ -19,7 +19,9 @@ public:
   Personality personality;
   void respond(Cue cue);
   void power(bool charging,bool low);
-  void pet(float strength) { petTarget_=strength; }
+  void stroke(float pixels);
+  void finishPet();
+  float comfort() const { return petLevel_; }
   void tap();                    // antippen -> verliebt
   void react(Motion motion);
   void cancelMotion() { motion_ = Motion::Count; nextAct_ = 6; }
@@ -67,6 +69,7 @@ public:
 private:
   void setMood(Mood m);
   float petTarget_=0, petLevel_=0, tempo_=1, mirror_=1, protect_=0;
+  float petGrace_=0, petPhase_=0, close_=0, bob_=0;
   Pose startPose_;
   Motion motion_ = Motion::Count;
   float elapsed_ = 0, nextAct_ = 6, scale_ = 1;

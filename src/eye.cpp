@@ -135,6 +135,28 @@ void Eye::poke() {
     waking_ = true;
   }
 }
+// Count travel, not time spent pressing the display. Keep a little warmth
+// between separate strokes, and let an uninterrupted cuddle settle in.
+void Eye::stroke(float pixels) {
+  if(pixels<2)return;
+  poke();
+  if(st_!=Mood::AWAKE)setMood(Mood::AWAKE);
+  cancelMotion();
+  float amount=fminf(32,pixels)/810.f;
+  petTarget_=clamp01(petTarget_+amount*(.91f+.40f*personality.trust));
+  personality.trust=clamp01(personality.trust+.14f*amount);
+  personality.irritation=clamp01(personality.irritation-.8f*amount);
+  petGrace_=.48f;protect_=1.25f;
+}
+void Eye::finishPet() {
+  if(petTarget_<.3f) { respond(Cue::Pet);return; }
+  personality.choose(Cue::Pet,rnd());
+  petGrace_=.32f+1.12f*petTarget_;
+  protect_=petGrace_+.65f;
+  glanceIn_=protect_+1;
+  looking_=secondLook_=false;
+  cancelMotion();
+}
 void Eye::power(bool charging,bool low) {
   bool connected=charging&&!personality.charging;
   bool drained=low&&!charging&&(!personality.low||personality.charging);
@@ -144,6 +166,7 @@ void Eye::power(bool charging,bool low) {
 }
 void Eye::respond(Cue cue) {
   if(cue==Cue::Count)return;
+  if(cue==Cue::Poke||cue==Cue::Double){petTarget_=0;petGrace_=0;}
   bool sensor=cue==Cue::Gentle||cue==Cue::Lift||cue==Cue::Flip||cue==Cue::Land;
   if(sensor&&cue!=Cue::Flip&&(protect_>0||st_==Mood::SHAKE||st_==Mood::LOVE))return;
   Motion choice=personality.choose(cue,rnd());
@@ -210,7 +233,15 @@ void Eye::update(float dt) {
   } else stT_+=dt;
   personality.tick(dt,st_==Mood::SLEEP);
   protect_=fmaxf(0,protect_-dt);
-  petLevel_=easeSnap(petLevel_,petTarget_,12,dt);
+  petGrace_=fmaxf(0,petGrace_-dt);
+  if(st_!=Mood::AWAKE){petGrace_=0;petTarget_=0;}
+  if(!petGrace_)petTarget_=fmaxf(0,petTarget_-.65f*dt);
+  petLevel_=easeSnap(petLevel_,petTarget_,8,dt);
+  float q=clamp01((petLevel_-.18f)/.66f);
+  close_=q*q*(3-2*q);
+  if(petLevel_>0)petPhase_+=dt*(4.4f+1.8f*petLevel_);
+  else petPhase_=0;
+  bob_=close_*(4*sinf(petPhase_)+1.2f*sinf(3*petPhase_));
   idle_ += dt;
   if (st_ == Mood::AWAKE && idle_ > c_.sleepAfter_s) setMood(Mood::SLEEPY);
   if (st_ == Mood::SLEEPY && stT_ > 8) setMood(Mood::SLEEP);
@@ -253,7 +284,10 @@ void Eye::update(float dt) {
 
   // Blick
   if (stT_ >= .72f) waking_ = false;
-  if (st_ == Mood::DIZZY) {
+  if(st_==Mood::AWAKE && close_>.01f && !active) {
+    tx_=(tiltOn_?.72f*tiltX_:0)+.19f*sinf(petPhase_*.5f);
+    ty_=-.32f*close_+(tiltOn_?.34f*tiltY_:0);
+  } else if (st_ == Mood::DIZZY) {
     // Sanft auslaufende Kreisbewegung, unabhängig vom zitternden Sensor.
     float strength = clamp01(1 - stT_ / 2.8f);
     tx_ = strength * cosf(spin_);
@@ -361,7 +395,7 @@ void Eye::prepare() {
   p.rx = c_.eyeRadiusX * (1-.32f*flex_) * zoom_ * (1+.045f*squash_);
   p.ry = c_.eyeRadiusY * (1+flex_) * zoom_ * (1-.43f*squash_);
   p.ox = CX + 11*followX_ + driftX_;
-  p.oy = CX - 7 + 10*followY_ + driftY_;
+  p.oy = CX - 7 + 10*followY_ + driftY_ + bob_;
   // Die äußere Ellipse muss auch bei diagonalen Ausschlägen in den Kreis passen.
   if (zoom_ < 1 || driftX_ || driftY_) {
     float limit = 230-fmaxf(p.rx,p.ry);
@@ -391,14 +425,14 @@ void Eye::prepare() {
   p.lidY0 = lidY - 24 * lid_; p.lidYc = lidY + 40 * (1 - lid_) - 6;
   p.madDip = mad_ * 55;
   float ly = p.oy + p.ry - low_ * p.ry * 1.1f;
-  p.lowOn = low_ > .01f; p.lowY0 = ly + 40; p.lowYc = ly - 60 * low_;
+  p.lowOn = low_ > .01f || close_>0; p.lowY0 = ly + 40; p.lowYc = ly - 60 * low_;
 
   p.heartOn = heart_ > .02f;
   float s = heartScale();
   p.hcx = p.ix; p.htipY = p.iy + p.pr * .1f + .9f * s; p.hk = 1.6f * s;
   p.heartA = clamp01(heart_ * 1.5f) * (1 - dz_);
   p.spiralOn = dz_ > .05f; p.spiralA = dz_; p.spin = spin_;
-  p.pupilA = 1 - dz_;
+  p.pupilA = (1-dz_)*clamp01((.72f-close_)*2.5f);
   p.lineOn = lid_ > .92f; p.lineA = (lid_ - .92f) / .08f;
 
   from565(c_.colWhite, p.white); from565(c_.colIris, p.iris); from565(c_.colHeart, p.heartC);
@@ -412,6 +446,16 @@ void Eye::prepare() {
     if (p.madDip > 0) { float f = (.5f - .5f * side * dx / p.rx); if (f > 0) yl += p.madDip * f; }
     ylid_[x] = yl;
     ylow_[x] = p.lowY0 + bez * (p.lowYc - p.lowY0);
+    if(close_>0) {
+      // Both lids meet on a smiling arc with rounded ends. Each side
+      // lifts slightly in response to the direction of the stroke.
+      float u=dx/(.70f*p.rx);
+      float arch=p.oy-13+39*fminf(1,u*u)-side*gx_*8;
+      float end=fmaxf(0,fabsf(dx)-.70f*p.rx);
+      float half=end<=8?sqrtf(64-end*end):8-end;
+      ylid_[x]+=close_*(arch-half-ylid_[x]);
+      ylow_[x]+=close_*(arch+half-ylow_[x]);
+    }
   }
   for (int i = 0; i < 16; i++) irisD_[i] = to565(p.iris, i & 3, i >> 2);
   zBounds_ = zRect();
@@ -507,7 +551,7 @@ template <class MK> static inline uint8_t maskAt(const MK *mp, int dx, int dy) {
 // Gleichfarbige Kacheln bleiben im Display-RAM. Klasse 0 enthält eine
 // Kante oder Mischfarbe und muss bei jeder Bewegung übertragen werden.
 bool Eye::classify(Coverage &map) const {
-  if (squash_!=0 || zAny_ || p_.lineOn || heart_ != 0 || dz_ != 0 || !sprites_) return false;
+  if (close_>.31f || squash_!=0 || zAny_ || p_.lineOn || heart_ != 0 || dz_ != 0 || !sprites_) return false;
   const float radius = TILE*.707107f + .5f;
   float outer = prr_+radius, inner = fmaxf(0,prr_-radius);
   // Reduce each row of tiles to two conservative horizontal intervals
@@ -560,6 +604,8 @@ bool Eye::classify(Coverage &map) const {
 uint32_t Eye::outlineKey() const {
   uint32_t h = hmix(2166136261u,followX_,16777216);
   h = hmix(h,followY_,16777216);
+  h=hmix(h,close_,65536);h=hmix(h,bob_,4096);
+  if(close_>0)h=hmix(h,gx_,8192);
   h = hmix(h,driftX_,65536);
   h = hmix(h,driftY_,65536);
   h = hmix(h,zoom_,16777216);
@@ -610,7 +656,7 @@ Rect Eye::zRect() const {
 }
 
 bool Eye::lidBands(Rect &upper, Rect &lower) const {
-  if (zAny_ || p_.lineOn || st_ == Mood::SLEEP) return false;
+  if (close_>0 || zAny_ || p_.lineOn || st_ == Mood::SLEEP) return false;
   upper = lower = contentRect();
   upper.y0 = lower.y0 = 466; upper.y1 = lower.y1 = -1;
   for (int x = upper.x0; x <= upper.x1; ++x) {
@@ -776,6 +822,7 @@ void Eye::renderRow(int y, int x0, int x1, uint16_t *out, int step) const {
 Rect Eye::contentRect() const {
   const Pre &p = p_;
   float extent = fmaxf(p.rx,p.ry) + 3;
+  if(close_>=.995f)extent=46;
   float width = p.rx + 9 + sqrtf(.912668f*p.rx*p.rx + .087332f*p.ry*p.ry);
   Rect r = {(int16_t)(p.ox-width), (int16_t)(p.oy-extent), (int16_t)(p.ox+width), (int16_t)(p.oy+extent)};
   for (auto &z : zs_) if (z.on) {

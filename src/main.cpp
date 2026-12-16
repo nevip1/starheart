@@ -303,7 +303,7 @@ static void handleTouch() {
   int16_t x, y;
   touch::State state = touch::read(x,y);
   touching=state==touch::State::Down;
-  if(!touching||ui::menu()){eye.pet(0);cancelRing();}
+  if(!touching||ui::menu())cancelRing();
   if (ui::menu()) {
     // Ignore a finger that was already touching the face when the menu opened.
     if (down) {
@@ -336,7 +336,8 @@ static void handleTouch() {
       wasAsleep = eye.mood() == Mood::SLEEP;   // aus dem Schlaf: erst nur aufwachen
       eye.poke();
     }
-    endY = ly; travel += abs(lx-lastX); lastX = lx;
+    int stepX=abs(lx-lastX);
+    endY=ly;travel+=stepX;lastX=lx;
     if(abs(lx-anchor)>42) {
       int side=lx>anchor?1:-1;
       if(dir && side!=dir)++turns;
@@ -353,7 +354,7 @@ static void handleTouch() {
       float gx = (lx - 233) / 170.0f, gy = (ly - 233) / 170.0f, m = sqrtf(gx * gx + gy * gy);
       if (m > 1) { gx /= m; gy /= m; }
       if (eye.mood() == Mood::AWAKE) eye.cancelMotion();
-      if(turns && millis()-t0>240) eye.pet(turns>1?1.f:.65f);
+      if(turns && millis()-t0>180 && stepX>=3) eye.stroke(stepX);
       eye.setTilt(true, gx, gy);
       eye.poke();
     }
@@ -367,7 +368,7 @@ static void handleTouch() {
     else if (!dragged) {
       if (lastTap && now-lastTap < 380) { eye.respond(Cue::Double); lastTap = 0; }
       else { eye.respond(Cue::Poke); lastTap = now; }
-    } else if (turns && travel>135 && held>260) eye.respond(Cue::Pet);
+    } else if (turns && travel>135 && held>260) eye.finishPet();
     else if (held < 650 && endY-startY > 155) eye.respond(Cue::Down);
     else if (held < 650 && startY-endY > 155) eye.respond(Cue::Up);
     else if (held < 450 && travel > 195) eye.respond(Cue::Across);
