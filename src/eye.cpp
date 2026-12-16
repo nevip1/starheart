@@ -160,14 +160,14 @@ void Eye::update(float dt) {
   } else if (st_ == Mood::MAD) { tx_ = madSide_ * .75f; ty_ = .1f; }   // schaut beleidigt weg
   else if (st_ == Mood::SLEEPY) { tx_ = 0; ty_ = .35f; }
   else { tx_ = 0; ty_ = 0; }
-  float k = tiltOn_ ? 10 : 14;
+  float k = tiltOn_ ? 12 : 10;
   gx_ = easeSnap(gx_, tx_, k, dt); gy_ = easeSnap(gy_, ty_, k, dt);
 
   // Blinzeln
   blinkT_ += dt; float blink = 0;
   if (awakeish) {
     if (blinkT_ > nextBlink_) { blinkT_ = 0; nextBlink_ = c_.blinkEvery_s * (.6f + rnd() * .8f); }
-    float b = blinkT_ / .16f; blink = b < 1 ? sinf(b * PI_F) : 0;
+    float b = blinkT_ / .20f; blink = b < 1 ? sinf(b * PI_F) : 0;
   }
   float lidT = st_ == Mood::SLEEPY ? .55f + .08f * sinf(stT_ * 1.6f)
              : st_ == Mood::SLEEP  ? 1.0f
@@ -376,7 +376,9 @@ Rect Eye::overlayRect(int e) const {
 // (Spirale/Herz aus den Masken, Pupille, Lider und Augenrand mit Abkürzungen).
 void Eye::renderRow(int y, int x0, int x1, uint16_t *out, int step) const {
   const Pre &p = p_;
-  if (!sprites_ || p.lineOn || zAny_) {                // Schlaf-Bild: selten, langsamer Weg reicht
+  // Die geschlossene Lidlinie liegt nur zwischen oy+12 und oy+36 (Radius 5).
+  bool lineRow = p.lineOn && y >= p.oy + 6 && y <= p.oy + 42;
+  if (!sprites_ || lineRow || zAny_) {
     for (int x = x0; x <= x1; x++, out += step) *out = shade(x, y);
     return;
   }
@@ -391,6 +393,13 @@ void Eye::renderRow(int y, int x0, int x1, uint16_t *out, int step) const {
     const int e = x >= 233;
     const Span &sp = spans_[y][e];
     if (x < sp.o0 || x > sp.o1) { *out = 0; continue; }
+    // Bei offenen Augen nur die weichen Ränder einzeln mischen.
+    if (pupilFlat && lid_ == 0 && !p.lowOn && p.madDip == 0 &&
+        x >= sp.i0 && x <= sp.i1) {
+      float fx = x - af_[e], d2 = fx * fx + fy2;
+      if (d2 >= prOut2) { *out = irisD_[ybase + (x & 3)]; continue; }
+      if (d2 <= prIn2) { *out = pupilD_[ybase + (x & 3)]; continue; }
+    }
     const float yl = ylid_[x];
     if (py <= yl - .5f) { *out = 0; continue; }
     float lc = yl - py + .5f; if (lc < 0) lc = 0;
