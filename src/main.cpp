@@ -146,7 +146,29 @@ static bool drawFrame() {
   uint32_t kShape = eye.shapeKey(), kOv = eye.overlayKey(), kZ = eye.zKey();
   Rect ov[2] = {eye.overlayRect(0), eye.overlayRect(1)}, z = eye.zRect();
   bool drew = false;
-  if (s_force || kShape != s_kShape) {
+  static Rect prevLid;
+  static bool prevSimple = false;
+  static Mood prevMood = Mood::AWAKE;
+  Rect lid = {};
+  bool simple = eye.lidBand(lid);
+  if (!s_force && kShape != s_kShape && simple && prevSimple && prevMood == eye.mood()) {
+    // Beim Blinzeln nur den überstrichenen Streifen und bewegte Pupillen senden.
+    Rect dirty = unite(lid, prevLid);
+    Rect bounds = eye.contentRect();
+    dirty.y0 = max(dirty.y0, bounds.y0);
+    dirty.y1 = min(dirty.y1, bounds.y1);
+    drawRect(dirty);
+    drew = !dirty.empty();
+    if (kOv != s_kOv) {
+      for (int e = 0; e < 2; ++e) {
+        Rect box = unite(ov[e], s_prevOv[e]);
+        if (!dirty.empty() && dirty.y0 <= box.y0 && dirty.y1 >= box.y1 &&
+            dirty.x0 <= box.x0 && dirty.x1 >= box.x1) continue;
+        drawRect(box);
+        drew = true;
+      }
+    }
+  } else if (s_force || kShape != s_kShape) {
     // Lider/Stimmung geändert: ganzes Bild (plus altes Gebiet, damit keine Reste bleiben)
     Rect now = unite(eye.contentRect(), z);
     drawRect(unite(now, s_prevFull));
@@ -163,6 +185,7 @@ static bool drawFrame() {
       drew = true;
     }
   }
+  prevLid = lid; prevSimple = simple; prevMood = eye.mood();
   s_prevOv[0] = ov[0]; s_prevOv[1] = ov[1]; s_prevZ = z;
   s_kShape = kShape; s_kOv = kOv; s_kZ = kZ; s_force = false;
   return drew;
