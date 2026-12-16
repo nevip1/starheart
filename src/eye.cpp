@@ -158,7 +158,7 @@ void Eye::prepare() {
 
 Rect Eye::contentRect() const {
   const Pre &p = p_;
-  Rect r = {(int16_t)(p.ox - p.rx - 6), (int16_t)(p.oy - p.ry - 6), (int16_t)(p.ox + p.rx + 6), (int16_t)(p.oy + p.ry + 6)};
+  Rect r = {(int16_t)(p.ox - p.rx - 8), (int16_t)(p.oy - p.ry - 8), (int16_t)(p.ox + p.rx + 8), (int16_t)(p.oy + p.ry + 8)};
   for (auto &z : zs_) if (z.on) {
     float sz = z.s + z.t * 8, zx = z.x + z.t * 22 + sinf(z.t * 3) * 8, zy = z.y - z.t * 30;
     int16_t a = (int16_t)(zx - 4), b = (int16_t)(zy - sz * .55f - 4), c = (int16_t)(zx + sz * .55f + 4), d = (int16_t)(zy + 4);
@@ -177,8 +177,8 @@ Rect Eye::contentRect() const {
 uint16_t Eye::shade(int x, int y) const {
   const Pre &p = p_;
   static const float DARK[3] = {4, 3, 18};
-  // 58 x 58 wie im Simulator, jeweils die Zellmitte abtasten
-  auto cell = [](int v) { return (((2*v+1)*29/466) + .5f) * (466.f/58); };
+  // 48 x 48 wie im Simulator, jeweils die Zellmitte abtasten
+  auto cell = [](int v) { return (((2*v+1)*24/466) + .5f) * (466.f/48); };
   float px = cell(x), py = cell(y);
   float col[3] = {0, 0, 0};
 
@@ -199,14 +199,20 @@ uint16_t Eye::shade(int x, int y) const {
     float idx = px - p.ix, idy = py - p.iy, d2 = idx * idx + idy * idy;
     if (d2 < (p.R + 1) * (p.R + 1)) {
       float d = sqrtf(d2);
-      mix3(col, d < .91f*p.R ? p.irisL : p.iris, clamp01(p.R - d + .5f));
+      // Gestufte Farbbänder folgen der Blickrichtung.
+      static const float rose[3] = {255,135,188}, gold[3] = {255,218,101};
+      float band = idy + .24f*idx;
+      const float *tone = band > .68f*p.R ? gold :
+                          band > .17f*p.R ? rose :
+                          band > -.12f*p.R ? p.irisL : p.iris;
+      mix3(col, tone, clamp01(p.R - d + .5f));
       // Spirale (schwindelig)
-      if (p.spiralOn && d < .85f * p.R + 4) {
+      if (p.spiralOn && d < .85f * p.R + 7) {
         float a = atan2f(idy, idx) - p.spin;
         a = fmodf(a, 2 * PI_F); if (a < 0) a += 2 * PI_F;
         float kr = .85f * p.R / (6 * PI_F), best = 1e9f;
         for (int n = 0; n < 3; n++) { float rn = kr * (a + 2 * PI_F * n); float dd = fabsf(d - rn); if (dd < best) best = dd; }
-        mix3(col, DARK, clamp01(.5f - (best - 3.5f)) * p.spiralA);
+        mix3(col, DARK, clamp01(.5f - (best - 6.f)) * p.spiralA);
       }
       // Pupille
       if (p.pupilA > 0 && heart_ < .999f) mix3(col, DARK, clamp01(p.pr * (1 - heart_) - d + .5f) * p.pupilA);
@@ -221,8 +227,8 @@ uint16_t Eye::shade(int x, int y) const {
         float a = idx-u*p.R, b = idy-v*p.R;
         if (a*a+b*b < r*r*p.R*p.R) mix3(col, W, p.pupilA);
       };
-      shine(-.39f, -.43f, .24f);
-      shine(.33f, .34f, .095f);
+      shine(.41f, -.43f, .26f);
+      shine(-.32f, .29f, .11f);
     }
     // Oberlid (bei "sauer" mit Knick in der Mitte)
     float t = px * (1.0f / 466.0f), bez = 2 * t * (1 - t);
@@ -247,7 +253,7 @@ uint16_t Eye::shade(int x, int y) const {
       float ex2 = tt < 0 ? x0 : x1, ey2 = p.oy + 12;
       dist = sqrtf((px - ex2) * (px - ex2) + (py - ey2) * (py - ey2));
     }
-    mix3(col, p.white, clamp01(4.5f - dist) * p.lineA);
+    mix3(col, p.white, clamp01(7.5f - dist) * p.lineA);
   }
 
   // --- Zs beim Schlafen ---
