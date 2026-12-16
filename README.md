@@ -58,6 +58,19 @@ Bewegen oder Berühren weckt es auf. Nach 10 Minuten Schlaf geht das Display gan
 
 Alle 5 Sekunden steht dort auch die Bildrate (Ziel: 30 Bilder/s).
 
+## Probleme beim ersten Bauen
+
+**„Please install Python built with LZMA support“**
+Das Python auf dem PC kann keine `.xz`-Archive entpacken (darin steckt der ESP32-Core).
+Prüfen: `python3 -c "import lzma; print('ok')"` – kommt ein Fehler, fehlt LZMA.
+
+- **macOS:** Python von python.org installieren (hat LZMA dabei). Wer Homebrew/pyenv nutzt: `brew install xz`, danach Python neu installieren.
+- **Windows:** Python von python.org installieren (Haken bei „Add to PATH“).
+- **Linux:** `sudo apt install liblzma-dev` und Python neu bauen – oder einfach das System-Python (`/usr/bin/python3`) nehmen.
+
+Danach den Ordner `~/.platformio/penv` (Windows: `%USERPROFILE%\.platformio\penv`) löschen und VS Code neu starten.
+PlatformIO baut seine Umgebung dann mit dem neuen Python neu auf.
+
 ## Aussehen ändern
 
 1. `sim/index.html` im Browser öffnen, Regler einstellen.
