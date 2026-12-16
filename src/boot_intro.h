@@ -13,8 +13,9 @@ class BootIntro {
   };
   Shape parts[5];
   EyeConfig cfg;
+  float pop=0, wink=0, merge=0;
   float titleScale=1, titleAlpha=0;
-  static constexpr float LogoX=132.5f, LogoY=232.5f, MarkX=181, MarkY=-14;
+  static constexpr float LogoX=118.5f, LogoY=232.5f, MarkX=181, MarkY=-14;
   Rect previous={0,0,-1,-1};
   int last=-1;
   static constexpr float C=232.5f;
@@ -82,8 +83,8 @@ class BootIntro {
   static float ty(float y,float scale) { return LogoY+MarkY+(y-MarkY)*scale; }
   Rect titleBounds() const {
     if(titleAlpha<=0)return {0,0,-1,-1};
-    return {(int16_t)floorf(tx(-7,titleScale)),(int16_t)floorf(ty(-34,titleScale)),
-            (int16_t)ceilf(tx(201,titleScale)),(int16_t)ceilf(ty(29,titleScale))};
+    return {(int16_t)floorf(tx(-7,titleScale)),(int16_t)floorf(ty(-44,titleScale)),
+            (int16_t)ceilf(tx(240,titleScale)),(int16_t)ceilf(ty(44,titleScale))};
   }
   // Rasterize a round-ended vector stroke as a rectangle plus two circles.
   // The intersection is contiguous, so one antialiased span is sufficient.
@@ -130,19 +131,33 @@ class BootIntro {
     path(n,sizeof(n)/sizeof(n[0]),3.4f,white);
     path(e,sizeof(e)/sizeof(e[0]),3.4f,white);
     path(v,sizeof(v)/sizeof(v[0]),3.4f,white);
-    // Actual copyright mark: rounded ring and a C, aligned above the baseline.
-    for(int i=0;i<20;++i) {
-      float a=i*6.2831853f/20,b=(i+1)*6.2831853f/20;
-      line(MarkX+13*cosf(a),MarkY+13*sinf(a),MarkX+13*cosf(b),MarkY+13*sinf(b),1.6f,blue);
+    // The colon winks, then its two dots meet at the launch point.
+    float gap=11*(1-merge),cx=181+14*merge;
+    float w=4.8f*pop;
+    if(w>.1f) {
+      line(cx-5*wink,-gap,cx+5*wink,-gap,w*(1-.5f*wink),blue);
+      line(cx,gap,cx,gap,w,blue);
+      float k=pop*(1-merge);
+      if(k>.02f) {
+        for(int i=0;i<2;++i) {
+          float sign=i?1.f:-1.f;
+          float ax=0,ay=0;
+          for(int j=1;j<=16;++j) {
+            float t=j/16.f,u=1-t;
+            float bx=3*u*u*t*24+3*u*t*t*26+t*t*t*1;
+            float by=sign*(3*u*t*t*26+t*t*t*17);
+            line(201+ax*k,ay*k,201+bx*k,by*k,3.3f*k,blue);
+            ax=bx;ay=by;
+          }
+        }
+      }
     }
-    static const float c[][2]={{186,-18},{183,-21},{179,-21},{175,-18},{174,-14},{175,-10},{179,-7},{183,-7},{186,-10}};
-    path(c,sizeof(c)/sizeof(c[0]),1.4f,blue);
   }
 public:
   static constexpr unsigned Launch=980, Catch=3760, Split=4180, Duration=4960;
   static constexpr float Wall=216;
   struct Ball {
-    float x=81,y=-14,vx=-950,vy=-710,nx=0,ny=0;
+    float x=81,y=0,vx=-950,vy=-710,nx=0,ny=0;
     int age=1000,hits=0;
     void advance() {
       age+=2;
@@ -180,11 +195,14 @@ public:
     if(tick==last)return true;
     last=tick;
     float ms=elapsed;
-    titleScale=1; titleAlpha=smooth(ms/185)*(1-smooth((ms-765)/310));
+    titleScale=1; titleAlpha=smooth(ms/185)*(1-smooth((ms-800)/180));
+    pop=smooth((ms-130)/190)+.15f*sinf(3.141593f*clamp((ms-280)/210));
+    wink=smooth((ms-490)/85)*(1-smooth((ms-575)/100));
+    merge=smooth((ms-710)/240);
     for(auto &s:parts)s=Shape{};
-    if(elapsed>=700 && elapsed<Split) {
-      float appear=smooth((ms-700)/275);
-      float x=81,y=-14,angle=0,rx=14,ry=14;
+    if(elapsed>=850 && elapsed<Split) {
+      float appear=smooth((ms-850)/130);
+      float x=81,y=0,angle=0,rx=14,ry=14;
       if(elapsed>=Launch) {
         unsigned time=(elapsed<Catch?elapsed:Catch)-Launch;
         Ball b=bounce(time);

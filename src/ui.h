@@ -5,7 +5,7 @@
 
 namespace ui {
 struct Settings {
-  uint8_t brightness = 3, sleep = 1, color = 0, vibration = 1, boot = 1;
+  uint8_t brightness = 3, sleep = 1, color = 0, vibration = 1, reserved = 0;
 };
 extern Settings settings;
 enum class Action { Next, Select, Back };

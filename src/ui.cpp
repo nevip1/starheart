@@ -3,8 +3,11 @@
 #include "board.h"
 #include <Arduino.h>
 #include <Preferences.h>
-#include <SPI.h>
-#include <SD.h>
+#include <driver/spi_master.h>
+#include <driver/sdspi_host.h>
+#include <driver/gpio.h>
+#include <esp_vfs_fat.h>
+#include <sdmmc_cmd.h>
 #include <Arduino_GFX_Library.h>
 #include <esp_heap_caps.h>
 #include <math.h>
@@ -17,29 +20,16 @@ Settings settings;
 static Settings saved;
 static uint16_t *canvas = nullptr;
 static constexpr int Size=320, Offset=(466-Size)/2;
-static constexpr int Clip=224, ClipBytes=Clip*Clip*2;
+static constexpr uint16_t cream=0xEEFB;
 static constexpr uint16_t Ink=0xE71F, Blue=0x54BF, Quiet=0x7BEF, Panel=0x0843;
-static bool inMenu=false, redraw=false, sdReady=false, clipReady=false, sdMounted=false;
+static bool inMenu=false, redraw=false, sdReady=false;
 static bool booting=false;
 static BootIntro intro;
-static unsigned item=0, clipFrames=0;
-static const uint16_t colors[]={0x11D5,0x24BF,0x781F,0x04D1,0xB843};
+static unsigned item=0;
+static const uint16_t colors[]={0x11D5,0x24BF,0x781F,0x04D1,0xC8C2};
 static unsigned capacity=0;
-static bool fileFound=false, scanned=false, buttonFocus=false;
-static int lastFrame=-1;
-static File clip;
-#ifdef ESP32QSPI_SPI_HOST
-static SPIClass sdBus(ESP32QSPI_SPI_HOST == SPI3_HOST ? FSPI : HSPI);
-#else
-static SPIClass sdBus(HSPI);
-#endif
-
-static void closeSD() {
-  clip.close();
-  if(sdMounted) SD.end();
-  sdBus.end();
-  sdMounted=false;
-}
+static bool buttonFocus=false;
+static const char *status="SCAN CARD";
 static bool alloc() {
   if (!canvas) canvas=(uint16_t*)heap_caps_calloc(Size*Size,sizeof(uint16_t),MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   return canvas != nullptr;
@@ -74,35 +64,46 @@ static void label(const char *s,int y,int scale,uint16_t c) {
       if(font[k][j]&(16>>i)) rect(x+i*scale,y+j*scale,scale,scale,c);
   }
 }
-static void scanCard(bool forBoot=false) {
-  if(sdMounted) closeSD();
-  scanned=true; sdReady=clipReady=fileFound=false; capacity=0;
-  const uint32_t rates[]={10000000,4000000,1000000};
-  for(uint32_t hz:rates) {
-    pinMode(PIN_SD_CS,OUTPUT); digitalWrite(PIN_SD_CS,HIGH);
-    delay(12);
-    sdBus.begin(PIN_SD_SCLK,PIN_SD_MISO,PIN_SD_MOSI,PIN_SD_CS);
-    sdMounted=SD.begin(PIN_SD_CS,sdBus,hz,"/sd",5,false);
-    if(sdMounted && SD.cardType()!=CARD_NONE && SD.cardSize()) {
-      sdReady=true;
-      capacity=(unsigned)(SD.cardSize()/(1024ULL*1024));
-      fileFound=SD.exists("/boot.raw");
-      if(fileFound) {
-        File f=SD.open("/boot.raw",FILE_READ);
-        if(f && !f.isDirectory()) {
-          size_t n=f.size();
-          clipReady=n>=ClipBytes && n<=60u*ClipBytes && n%ClipBytes==0;
-        }
-        f.close();
-      }
-      Serial.printf("SD: %u MiB at %u Hz | boot.raw: %s\n",capacity,(unsigned)hz,
-                    clipReady?"OK":fileFound?"invalid":"absent");
-      if(!forBoot || !clipReady) closeSD();
-      return;
-    }
-    Serial.printf("SD: mount failed at %u Hz (CS38 MOSI39 MISO40 CLK41)\n",(unsigned)hz);
-    closeSD();
+static void scanCard() {
+  sdReady=false; capacity=0;
+  // The AMOLED owns its QSPI controller. Never reset or free that bus.
+  #ifdef ESP32QSPI_SPI_HOST
+  constexpr auto bus=ESP32QSPI_SPI_HOST==SPI3_HOST?SPI2_HOST:SPI3_HOST;
+  #else
+  constexpr auto bus=SPI3_HOST;
+  #endif
+  spi_bus_config_t pins={};
+  pins.mosi_io_num=PIN_SD_MOSI; pins.miso_io_num=PIN_SD_MISO;
+  pins.sclk_io_num=PIN_SD_SCLK; pins.quadwp_io_num=-1; pins.quadhd_io_num=-1;
+  pins.data4_io_num=pins.data5_io_num=pins.data6_io_num=pins.data7_io_num=-1;
+  pins.max_transfer_sz=4096;
+  gpio_set_pull_mode((gpio_num_t)PIN_SD_CS,GPIO_PULLUP_ONLY);
+  gpio_set_pull_mode((gpio_num_t)PIN_SD_MISO,GPIO_PULLUP_ONLY);
+  esp_err_t err=spi_bus_initialize(bus,&pins,SPI_DMA_CH_AUTO);
+  if(err!=ESP_OK) {
+    status="SPI BUS ERROR";
+    Serial.printf("SD bus %d: %s\n",int(bus),esp_err_to_name(err));return;
   }
+  sdmmc_host_t host=SDSPI_HOST_DEFAULT();
+  host.slot=bus;host.max_freq_khz=4000;
+  sdspi_device_config_t dev=SDSPI_DEVICE_CONFIG_DEFAULT();
+  dev.host_id=bus; dev.gpio_cs=(gpio_num_t)PIN_SD_CS;
+  esp_vfs_fat_sdmmc_mount_config_t opts={};
+  opts.format_if_mount_failed=false;opts.max_files=3;
+  sdmmc_card_t *card=nullptr;
+  delay(60);
+  err=esp_vfs_fat_sdspi_mount("/sd",&host,&dev,&opts,&card);
+  Serial.printf("SD SDSPI bus %d: %s (0x%x)\n",int(bus),esp_err_to_name(err),unsigned(err));
+  if(err==ESP_OK) {
+    capacity=unsigned(uint64_t(card->csd.capacity)*card->csd.sector_size/1048576);
+    sdReady=true;status="CARD READY";
+    Serial.printf("SD: %u MiB\n",capacity);
+    err=esp_vfs_fat_sdcard_unmount("/sd",card);
+    if(err!=ESP_OK) { Serial.printf("SD unmount: %s\n",esp_err_to_name(err));return; }
+  } else {
+    status=err==ESP_ERR_TIMEOUT?"CARD TIMEOUT":err==ESP_FAIL?"CHECK FAT32":"CARD ERROR";
+  }
+  spi_bus_free(bus);
 }
 void init() {
   Preferences p;
@@ -111,16 +112,15 @@ void init() {
     p.end();
   }
   if(settings.brightness>4 || settings.sleep>3 || settings.color>4 ||
-     settings.vibration>1 || settings.boot>2) settings=Settings{};
+     settings.vibration>1) settings=Settings{};
   saved=settings;
-  // Defer optional card access until requested, except for Auto boot.
-  if(settings.boot==0) scanCard(true);
+
 }
 void apply(EyeConfig &cfg) {
   static const int levels[]={64,115,166,217,255}, timers[]={15,45,120,300};
 
   cfg.brightness=levels[settings.brightness]; cfg.sleepAfter_s=timers[settings.sleep];
-  cfg.colIris=colors[settings.color];
+  cfg.colIris=colors[settings.color]; cfg.colWhite=settings.color==4?cream:0;
 }
 bool enabled() { return booting || canvas!=nullptr; }
 bool menu() { return inMenu; }
@@ -140,23 +140,22 @@ void leave() {
 }
 bool dirty() { return redraw; }
 // Four touch pages. BOOT/serial can still focus every control independently.
-static const int pages[]={0,1,1,2,2,3,3};
+static const int pages[]={0,1,1,2,3,3};
 static void focus(unsigned n) {
   item=n; redraw=true;
-  if(item==5) scanCard();
+  if(item==4) scanCard();
 }
 bool action(Action a) {
   if(a==Action::Back)return true;
   buttonFocus=true;
-  if(a==Action::Next) focus((item+1)%7);
+  if(a==Action::Next) focus((item+1)%6);
   else switch(item) {
     case 0: settings.color=(settings.color+1)%5;break;
     case 1: settings.brightness=(settings.brightness+1)%5;break;
     case 2: settings.sleep=(settings.sleep+1)%4;break;
     case 3: settings.vibration^=1;break;
-    case 4: settings.boot=(settings.boot+1)%3;break;
-    case 5: scanCard();break;
-    case 6: return true;
+    case 4: scanCard();break;
+    case 5: return true;
   }
   redraw=true;return false;
 }
@@ -167,7 +166,7 @@ bool gesture(int x,int y,int endX,int endY) {
   bool swipe=abs(dx)>=48 && abs(dx)>abs(dy);
   if(swipe || (abs(dx)<25 && abs(dy)<25 && y>=-10 && y<59 && (x<61 || x>=259))) {
     int direction=swipe?(dx<0?1:-1):(x<61?-1:1);
-    const unsigned start[]={0,1,3,5};
+    const unsigned start[]={0,1,3,4};
     focus(start[(page+direction+4)%4]);return false;
   }
   if(abs(dx)>30 || abs(dy)>30)return false;
@@ -179,10 +178,10 @@ bool gesture(int x,int y,int endX,int endY) {
     if(y>=181 && y<245) {settings.sleep=x/80;item=2;}
   }
   if(page==2) {
-    if(y>=63 && y<142) {settings.vibration^=1;item=3;}
-    if(y>=181 && y<245) {settings.boot=x*3/320;item=4;}
+    if(y>=96 && y<194) {settings.vibration^=1;item=3;}
+
   }
-  if(page==3 && y>=160 && y<245)focus(5);
+  if(page==3 && y>=160 && y<245)focus(4);
   return false;
 }
 static void pill(int x,int y,int w,int h,uint16_t color) {
@@ -216,7 +215,7 @@ void paintMenu() {
   const char *names[]={"SAPPHIRE","ICE BLUE","VIOLET","JADE","CHERRY"};
   const char *levels[]={"25","45","65","85","100"};
   const char *times[]={"15S","45S","2M","5M"};
-  const char *boots[]={"AUTO","INTRO","OFF"};
+
   label(titles[page],10,3,Ink);
   for(int i=0;i<4;++i)pill(126+i*18,42,12,6,i==page?Blue:0x2988);
   for(int side:{-1,1}) {
@@ -228,7 +227,7 @@ void paintMenu() {
     for(int side:{-1,1}) {
       int cx=160+side*40;
       pill(cx-37,62,74,74,colors[settings.color]);
-      pill(cx-20-side*9,82,40,40,0);
+      pill(cx-20-side*9,82,40,40,settings.color==4?cream:0);
     }
     label(names[settings.color],148,2,Ink);
     for(int i=0;i<5;++i) {
@@ -240,66 +239,36 @@ void paintMenu() {
     label("BRIGHTNESS",64,2,item==1?Blue:Ink);choices(91,levels,5,settings.brightness);
     label("SLEEP AFTER",164,2,item==2?Blue:Ink);choices(190,times,4,settings.sleep);
   } else if(page==2) {
-    pill(4,70,312,64,0x10E5);
-    textAt(88,102,"VIBRATION",item==3?Blue:Ink);
-    pill(213,81,86,42,settings.vibration?0x0472:0x31C8);
-    pill(settings.vibration?260:218,86,32,32,Ink);
-    label("BOOT",164,2,item==4?Blue:Ink);choices(190,boots,3,settings.boot);
+    pill(4,112,312,64,0x10E5);
+    textAt(88,144,"VIBRATION",item==3?Blue:Ink);
+    pill(213,123,86,42,settings.vibration?0x0472:0x31C8);
+    pill(settings.vibration?260:218,128,32,32,Ink);
+
   } else {
     char info[28];
     if(sdReady)snprintf(info,sizeof(info),"%u MIB",capacity);
-    else snprintf(info,sizeof(info),"%s",scanned?"MOUNT FAILED":"SCAN CARD");
+    else snprintf(info,sizeof(info),"%s","MOUNT FAILED");
     label(info,85,3,sdReady?0x56D5:0xFC88);
-    label(sdReady?(clipReady?"BOOT FILE OK":fileFound?"INVALID BOOT FILE":"NO BOOT FILE"):"CHECK CARD AND FAT32",130,2,Ink);
+    label(status,130,2,Ink);
     pill(46,170,228,62,0x10E5);textAt(160,201,"RESCAN",Blue,3);
   }
-  pill(77,258,166,60,buttonFocus&&item==6?Blue:0x1949);
-  textAt(160,288,"DONE",buttonFocus&&item==6?0:Ink,3);
-  if(buttonFocus && item!=6) {
-    int y[]={205,115,214,102,214,201};
+  pill(77,258,166,60,buttonFocus&&item==5?Blue:0x1949);
+  textAt(160,288,"DONE",buttonFocus&&item==5?0:Ink,3);
+  if(buttonFocus && item!=5) {
+    int y[]={205,115,214,144,201};
     rect(0,y[item]-13,3,26,0xFFFF);
   }
 }
 bool beginBoot() {
-  if(settings.boot==2) { if(sdMounted) closeSD(); return false; }
-  booting=true; lastFrame=-1; clipFrames=0;
+  booting=true;
   EyeConfig cfg; apply(cfg); intro.reset(cfg);
-  if(settings.boot==0 && clipReady && sdMounted && alloc()) {
-    clear();
-    clip=SD.open("/boot.raw",FILE_READ);
-    if(clip) {
-      size_t n=clip.size();
-      if(n>=ClipBytes && n<=60u*ClipBytes && !(n%ClipBytes)) clipFrames=n/ClipBytes;
-    }
-  }
-  if(!clipFrames && sdMounted) closeSD();
   return true;
 }
-bool builtInBoot() { return booting && !clipFrames; }
-bool bootFrame(uint32_t elapsed,Rect &area) {
-  area={Offset,Offset,Offset+Size-1,Offset+Size-1};
-  if(!booting) return false;
-  if(clipFrames) {
-    int f=elapsed*15/1000; // ~15 fps; skip missed frames rather than lengthen boot
-    if(f>=int(clipFrames)) return false;
-    if(f==lastFrame) { area={0,0,-1,-1}; return true; }
-    lastFrame=f;
-    bool ok=clip.seek(f*ClipBytes);
-    for(int y=0;y<Clip && ok;++y)
-      ok=clip.read((uint8_t*)(canvas+(48+y)*Size+48),Clip*2)==Clip*2;
-    if(ok) { area={Offset+48,Offset+48,Offset+271,Offset+271}; return true; }
-    closeSD(); clipFrames=0; lastFrame=-1; clear();
-    // Display stays usable even if an SD read fails.
-    return false;
-  }
-  return intro.frame(elapsed,area);
-}
-void endBoot() {
-  if(sdMounted) closeSD();
-  clipFrames=0; booting=false; release();
-}
+bool builtInBoot() { return booting; }
+bool bootFrame(uint32_t elapsed,Rect &area) { return booting && intro.frame(elapsed,area); }
+void endBoot() { booting=false; }
 void renderRow(int y,int x0,int x1,uint16_t *out,int step) {
-  if(booting && !clipFrames) { intro.renderRow(y,x0,x1,out,step); return; }
+  if(booting) { intro.renderRow(y,x0,x1,out,step); return; }
   for(int x=x0;x<=x1;++x,out+=step)
     *out=(canvas && x>=Offset && x<Offset+Size && y>=Offset && y<Offset+Size)
         ?canvas[(y-Offset)*Size+x-Offset]:0;

@@ -46,7 +46,7 @@ Bewegen oder Berühren weckt es auf. Die Zs verschwinden sofort, die Augen öffn
 
 ### Was beim Start passieren soll
 
-1. Aus dem © von nev© springt ein blauer Ball. Er prallt am runden Rand ab und teilt sich nach rund vier Sekunden in die beiden Augen. Die gesamte Animation dauert knapp fünf Sekunden.
+1. Aus dem zwinkernden :3 von nev:3 springt ein blauer Ball. Er prallt am runden Rand ab und teilt sich nach rund vier Sekunden in die beiden Augen. Die gesamte Animation dauert knapp fünf Sekunden.
 2. Die Augen erscheinen in der in `include/board.h` gewählten Ausrichtung. Bei Bedarf mit `r0` bis `r3` testen.
 
 ### Einstellungen und microSD
@@ -54,23 +54,14 @@ Bewegen oder Berühren weckt es auf. Die Zs verschwinden sofort, die Augen öffn
 Die Einstellungen werden im internen Flash gespeichert, sobald das Menü verlassen wird. Keine SD-Karte notwendig.
 
 - Vom oberen Displayrand nach unten wischen oder 2 Sekunden halten und loslassen. Im Menü seitlich wischen oder die Pfeile antippen. Farben und Werte direkt antippen. DONE speichert und schließt.
-- EYES zeigt die gewählte Farbe sofort an. DISPLAY bietet Helligkeit und Schlafzeit, DEVICE Vibration und Bootmodus. SD CARD prüft beim Öffnen die Karte und zeigt die Kapazität in MiB. RESCAN prüft erneut mit bis zu drei Taktraten. MOUNT FAILED bedeutet, dass die Karte nicht eingebunden werden konnte. NO BOOT FILE bei angezeigter Kapazität ist für eine leere Karte normal.
+- EYES zeigt die gewählte Farbe sofort an. DISPLAY bietet Helligkeit und Schlafzeit, DEVICE Vibration. SD CARD prüft beim Öffnen die Karte und zeigt die Kapazität in MiB. RESCAN prüft erneut über ESP-IDF SDSPI. MOUNT FAILED bedeutet, dass die Karte nicht eingebunden werden konnte.
 - BOOT-Taste: im laufenden Betrieb mindestens 650 ms halten und loslassen, um das Menü zu öffnen. Kurz drücken = weiter, halten = Wert ändern. Bei **DONE** halten = speichern und zurück. Beim Einschalten/Reset nicht gedrückt halten.
 - Serial Monitor: `m` öffnen/schließen, `n` weiter, `+` ändern.
-- Helligkeit: 25/45/65/85/100%; Schlaf-Timer: 15/45/120/300 Sekunden; Augenfarbe: Sapphire/Ice Blue/Violet/Jade/Cherry; Vibration an/aus; Boot: Auto/Intro/Off; SD-Status.
+- Helligkeit: 25/45/65/85/100%; Schlaf-Timer: 15/45/120/300 Sekunden; Augenfarbe: Sapphire/Ice Blue/Violet/Jade/Cherry; Vibration an/aus; SD-Status.
 
-**8 GB microSD:** FAT32 (MS-DOS FAT), Master Boot Record (MBR). Formatieren löscht vorhandene Daten. Die Karte bei ausgeschaltetem Gerät einsetzen. Die Firmware greift beim Start im Auto-Modus und auf der SD-Seite auf die Karte zu. Die normalen Augen und Gesten bleiben live gerendert, auch ohne Karte.
+**8 GB microSD:** FAT32 (MS-DOS FAT), Master Boot Record (MBR). Formatieren löscht vorhandene Daten. Die Karte bei ausgeschaltetem Gerät einsetzen. Die Firmware greift nur auf der SD-Seite auf die Karte zu. Die normalen Augen und Gesten bleiben live gerendert, auch ohne Karte.
 
-**Eigene Bootanimation:** Standardmäßig läuft die integrierte Saphir-Introanimation. In der Einstellung Auto wird eine gültige Datei `boot.raw` im Hauptverzeichnis der Karte bevorzugt. Intro ignoriert die Datei, Off überspringt die Animation. Die Datei enthält maximal 60 unkomprimierte 224 × 224 RGB565-LE-Frames bei ca. 15 FPS (max. 4 Sekunden bzw. ca. 6 MB); kein Header oder Audio. Schwarz passt zum OLED.
-
-Mit FFmpeg und Python 3 auf dem Mac erstellen:
-
-```bash
-brew install ffmpeg
-python3 tools/make_boot.py mein-video.mp4 boot.raw
-```
-
-Danach `boot.raw` auf die SD-Karte kopieren und neu starten. Fehlende/ungültige Dateien werden ignoriert. Ein Lesefehler während der Animation beendet sie, ohne die Augen zu blockieren. Die Karte wird nach der Prüfung bzw. dem Abspielen freigegeben.
+Die eingebaute Startanimation ist fest eingestellt. Eine vorhandene Datei `boot.raw` bleibt unverändert und wird ignoriert.
 
 ### Testbefehle im Serial Monitor
 
