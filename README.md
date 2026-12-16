@@ -46,7 +46,7 @@ Bewegen oder Berühren weckt es auf. Die Zs verschwinden sofort, die Augen öffn
 
 ### Was beim Start passieren soll
 
-1. Das Starheart-Logo erscheint auf schwarzem Grund und blendet nach rund 1,2 Sekunden aus.
+1. Ein heller, perlmuttblauer Kreis mit zwei kleinen Saphir-Tropfen erscheint. Sie kreisen zur Mitte und eine Iris blendet nach rund 1,7 Sekunden zu Schwarz über.
 2. Die Augen erscheinen in der in `include/board.h` gewählten Ausrichtung. Bei Bedarf mit `r0` bis `r3` testen.
 
 ### Einstellungen und microSD
@@ -60,7 +60,7 @@ Die Einstellungen werden im internen Flash gespeichert, sobald das Menü verlass
 
 **8 GB microSD:** FAT32 (MS-DOS FAT), Master Boot Record (MBR). Formatieren löscht vorhandene Daten. Die Karte bei ausgeschaltetem Gerät einsetzen. Die Firmware greift nur beim Start auf die Karte zu. Die normalen Augen und Gesten bleiben live gerendert, auch ohne Karte.
 
-**Eigene Bootanimation:** Standardmäßig läuft das integrierte blaue Logo. In der Einstellung Auto wird eine gültige Datei `boot.raw` im Hauptverzeichnis der Karte bevorzugt. Built In ignoriert die Datei, Off überspringt die Animation. Die Datei enthält maximal 60 unkomprimierte 224 × 224 RGB565-LE-Frames bei ca. 15 FPS (max. 4 Sekunden bzw. ca. 6 MB); kein Header oder Audio. Schwarz passt zum OLED.
+**Eigene Bootanimation:** Standardmäßig läuft die integrierte Saphir-Introanimation. In der Einstellung Auto wird eine gültige Datei `boot.raw` im Hauptverzeichnis der Karte bevorzugt. Built In ignoriert die Datei, Off überspringt die Animation. Die Datei enthält maximal 60 unkomprimierte 224 × 224 RGB565-LE-Frames bei ca. 15 FPS (max. 4 Sekunden bzw. ca. 6 MB); kein Header oder Audio. Schwarz passt zum OLED.
 
 Mit FFmpeg und Python 3 auf dem Mac erstellen:
 

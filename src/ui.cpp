@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "boot_intro.h"
 #include "board.h"
 #include <Arduino.h>
 #include <Preferences.h>
@@ -18,6 +19,7 @@ static constexpr int Clip=224, ClipBytes=Clip*Clip*2;
 static constexpr uint16_t Ink=0xE71F, Blue=0x54BF, Quiet=0x7BEF, Panel=0x0843;
 static bool inMenu=false, redraw=false, sdReady=false, clipReady=false, sdMounted=false;
 static bool booting=false;
+static BootIntro intro;
 static unsigned item=0, clipFrames=0;
 static int lastFrame=-1;
 static File clip;
@@ -67,11 +69,6 @@ static void label(const char *s,int y,int scale,uint16_t c) {
       if(font[k][j]&(16>>i)) rect(x+i*scale,y+j*scale,scale,scale,c);
   }
 }
-static uint16_t fade(uint16_t c,float a) {
-  a=fminf(1,fmaxf(0,a));
-  return (uint16_t(lroundf((c>>11)*a))<<11) |
-         (uint16_t(lroundf(((c>>5)&63)*a))<<5) | uint16_t(lroundf((c&31)*a));
-}
 void init() {
   Preferences p;
   if (p.begin("starheart",true)) {
@@ -101,7 +98,7 @@ void apply(EyeConfig &cfg) {
   cfg.brightness=levels[settings.brightness]; cfg.sleepAfter_s=timers[settings.sleep];
   cfg.colIris=colors[settings.color];
 }
-bool enabled() { return canvas!=nullptr; }
+bool enabled() { return booting || canvas!=nullptr; }
 bool menu() { return inMenu; }
 bool enter() {
   if(!alloc()) return false;
@@ -162,16 +159,18 @@ void paintMenu() {
   label("BOTTOM TAP TO EXIT",286,1,Quiet);
 }
 bool beginBoot() {
-  if(settings.boot==2 || !alloc()) { if(sdMounted) closeSD(); return false; }
-  clear(); booting=true; lastFrame=-1;
-  if(settings.boot==0 && clipReady && sdMounted) {
+  if(settings.boot==2) { if(sdMounted) closeSD(); return false; }
+  booting=true; lastFrame=-1; clipFrames=0;
+  intro.reset();
+  if(settings.boot==0 && clipReady && sdMounted && alloc()) {
+    clear();
     clip=SD.open("/boot.raw",FILE_READ);
     if(clip) {
       size_t n=clip.size();
       if(n>=ClipBytes && n<=60u*ClipBytes && !(n%ClipBytes)) clipFrames=n/ClipBytes;
     }
-    if(!clipFrames) closeSD();
   }
+  if(!clipFrames && sdMounted) closeSD();
   return true;
 }
 bool bootFrame(uint32_t elapsed,Rect &area) {
@@ -190,33 +189,14 @@ bool bootFrame(uint32_t elapsed,Rect &area) {
     // Display stays usable even if an SD read fails.
     return false;
   }
-  if(elapsed>=1150) return false;
-  int f=elapsed/32;
-  if(f==lastFrame) { area={0,0,-1,-1}; return true; }
-  lastFrame=f;
-  clear();
-  float t=elapsed/1150.f, appear=fminf(1,t*5), scale=.65f+.35f*sinf(appear*1.570796f);
-  float fadeOut=fminf(1,(1-t)*7);
-  float r=66*scale, turn=(1-appear)*.7f, cs=cosf(turn), sn=sinf(turn);
-  // Rotating four-point light, antialiased edge from a signed radial boundary.
-  for(int y=47;y<205;++y) for(int x=81;x<239;++x) {
-    float xx=x-159.5f, yy=y-125.5f;
-    float u=fabsf(xx*cs-yy*sn), v=fabsf(xx*sn+yy*cs);
-    float d=(r-u-v-1.6f*fminf(u,v))*.8f;
-    if(d>-.8f) {
-      float a=fminf(1,d+.8f)*appear*fadeOut;
-      canvas[y*Size+x]=fade(v+u<r*.42f?Ink:Blue,a);
-    }
-  }
-  label("STARHEART",230,4,fade(Ink,appear*fadeOut));
-  rect(110,274,int(100*t),2,fade(Blue,fadeOut));
-  return true;
+  return intro.frame(elapsed,area);
 }
 void endBoot() {
   if(sdMounted) closeSD();
   clipFrames=0; booting=false; release();
 }
 void renderRow(int y,int x0,int x1,uint16_t *out,int step) {
+  if(booting && !clipFrames) { intro.renderRow(y,x0,x1,out,step); return; }
   for(int x=x0;x<=x1;++x,out+=step)
     *out=(canvas && x>=Offset && x<Offset+Size && y>=Offset && y<Offset+Size)
         ?canvas[(y-Offset)*Size+x-Offset]:0;

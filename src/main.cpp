@@ -464,14 +464,6 @@ void setup() {
   parallel = bands[1] && s_go && s_done &&
       xTaskCreatePinnedToCore(workerTask, "render", 4096, nullptr, 5, nullptr, 0) == pdPASS;
   Serial.printf("Streifenpuffer: %s, Drehung r%d\n", parallel ? "parallel" : "einfach", rot);
-  if (ui::beginBoot()) {
-    uint32_t t=millis(); Rect area;
-    while (ui::bootFrame(millis()-t,area)) {
-      if (!area.empty()) drawRect(area);
-      delay(1);
-    }
-    ui::endBoot();
-  }
   sensors::begin();
   motor::begin();
   Serial.printf("Touch: %s | Bewegungssensor: %s | PSRAM frei: %u kB\n",
@@ -480,7 +472,16 @@ void setup() {
   uint32_t tSpr = millis();
   bool spr = eye.buildSprites();
   Serial.printf("Teile vorberechnet: %s (%lu ms)\n", spr ? "ok" : "FEHLER, langsamer Modus", millis() - tSpr);
+  if (ui::beginBoot()) {
+    uint32_t t=millis(); Rect area;
+    while (ui::bootFrame(millis()-t,area)) {
+      if (!area.empty()) drawRect(area);
+      delay(1);
+    }
+    ui::endBoot();
+  }
   disp::fill(0);
+  if (bands[0]) drawFrame();
   s_tRender=s_tPush=s_pixels=0;
   if (ui::settings.vibration) motor::buzz(60, 160);                      // "Hallo"
   Serial.println("Befehle: t=antippen s=schuetteln z=muede i=Sensoren r0..r3=Drehung m=Menu n=Weiter +=Auswahl");
