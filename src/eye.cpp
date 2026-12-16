@@ -281,13 +281,24 @@ void Eye::update(float dt) {
     power_=ease(power_,clamp01(.68f*impact_+.23f*duration_),6,dt);
     phase_+=2*PI_F*dt*pace_*(2.12f+.85f*power_-.52f*t);
     float phase=phase_+.15f*sinf(.61f*phase_+bias_);
-    float x=sinf(phase), y=cosf(phase*1.35f+bias_);
-    if (shakeIndex_==1) { x=-cosf(phase); y=sinf(phase*.82f+bias_); }
-    if (shakeIndex_==2) { x=sinf(phase*.77f); y=-sinf(phase*1.14f+bias_); }
+    // Am unteren Umkehrpunkt stauchen, beim Hochfedern strecken.
+    // Die Pupillen laufen der Bewegungsrichtung etwas hinterher.
+    float ax=phase, ay=phase*1.35f+bias_+.5f*PI_F;
+    if (shakeIndex_==1) { ax=phase-.5f*PI_F; ay=phase*.82f+bias_; }
+    if (shakeIndex_==2) { ax=phase*.77f; ay=phase*1.14f+bias_+PI_F; }
+    float x=sinf(ax), y=sinf(ay), vx=cosf(ax), vy=cosf(ay);
+    float hit=smooth((y-.24f)/.72f);
+    float rebound=smooth((-vy-.25f)/.75f);
+    squash_=swing*(.76f+.24f*power_)*(hit-.38f*rebound);
+    lagX_=-direction_*vx*swing*(8+5*power_);
+    lagY_=-vy*swing*(10+6*power_);
     zoom_=1-(.14f+.19f*power_)*room;
     driftX_=direction_*(36+49*power_)*swing*x;
     driftY_=(43+65*power_)*swing*y;
   } else {
+    squash_=easeSnap(squash_,0,21,dt);
+    lagX_=easeSnap(lagX_,0,21,dt);
+    lagY_=easeSnap(lagY_,0,21,dt);
     driftX_ = easeSnap(driftX_,0,15,dt);
     driftY_ = easeSnap(driftY_,0,15,dt);
     zoom_ = easeSnap(zoom_,1,12,dt);
@@ -309,21 +320,27 @@ void Eye::update(float dt) {
 
 void Eye::prepare() {
   Pre &p = p_;
-  p.rx = c_.eyeRadiusX * (1-.32f*flex_) * zoom_;
-  p.ry = c_.eyeRadiusY * (1+flex_) * zoom_;
+  p.rx = c_.eyeRadiusX * (1-.32f*flex_) * zoom_ * (1+.045f*squash_);
+  p.ry = c_.eyeRadiusY * (1+flex_) * zoom_ * (1-.43f*squash_);
   p.ox = CX + 11*followX_ + driftX_;
   p.oy = CX - 7 + 10*followY_ + driftY_;
   // Die äußere Ellipse muss auch bei diagonalen Ausschlägen in den Kreis passen.
   if (zoom_ < 1 || driftX_ || driftY_) {
     float limit = 230-fmaxf(p.rx,p.ry);
     float dy = p.oy-CX;
+    if (squash_!=0) {
+      float half=p.rx+6;
+      float maxY=sqrtf(fmaxf(0,limit*limit-half*half));
+      dy=fmaxf(-maxY,fminf(maxY,dy));
+      p.oy=CX+dy;
+    }
     float room = fmaxf(0,sqrtf(fmaxf(0,limit*limit-dy*dy))-p.rx-6);
     p.ox = CX + fmaxf(-room,fminf(room,p.ox-CX));
   }
   p.split = (int)(p.ox+.5f);
   p.R = (float)c_.irisRadius;
-  p.ix = p.ox + gx_ * c_.gazeRange * zoom_;
-  p.iy = p.oy + .09f*p.ry + gy_ * c_.gazeRange * zoom_;
+  p.ix = p.ox + (gx_ * c_.gazeRange + lagX_) * zoom_;
+  p.iy = p.oy + .09f*p.ry + (gy_ * c_.gazeRange + lagY_) * zoom_ * (1-.43f*squash_);
   p.pr = c_.pupilRadius * zoom_ * scale_ * (st_ == Mood::SLEEPY ? 1.15f : 1.0f) * (1 - .2f * mad_);
   p.irx = 1.0f / p.rx; p.iry = 1.0f / p.ry;
   float m = 1.5f / fminf(p.rx, p.ry);
@@ -369,7 +386,10 @@ void Eye::prepare() {
     ax_[e] = (int16_t)lrintf(af_[e]);
   }
   ayf_ = p.iy - .5f; ay_ = (int16_t)lrintf(ayf_);
-  prr_ = p.pr * (1 - heart_);
+  // Ellipse im Zeilenrenderer: nur die Y-Distanz pro Zeile umrechnen.
+  float wide=1+.14f*squash_, tall=1-.71f*squash_;
+  prr_ = p.pr * (1 - heart_) * wide;
+  pupilRatio_=wide/tall;
   float wcol[3] = {p.white[0], p.white[1], p.white[2]};
   for (int i = 0; i < 16; i++) pupilD_[i] = to565(wcol, i & 3, i >> 2);
   curSpiral_ = nullptr; curHeart_ = nullptr;
@@ -449,7 +469,7 @@ template <class MK> static inline uint8_t maskAt(const MK *mp, int dx, int dy) {
 // Gleichfarbige Kacheln bleiben im Display-RAM. Klasse 0 enthält eine
 // Kante oder Mischfarbe und muss bei jeder Bewegung übertragen werden.
 bool Eye::classify(Coverage &map) const {
-  if (zAny_ || p_.lineOn || heart_ != 0 || dz_ != 0 || !sprites_) return false;
+  if (squash_!=0 || zAny_ || p_.lineOn || heart_ != 0 || dz_ != 0 || !sprites_) return false;
   const float radius = TILE*.707107f + .5f;
   float outer = prr_+radius, inner = fmaxf(0,prr_-radius);
   for (int i=0; i<GRID; ++i) {
@@ -496,6 +516,9 @@ uint32_t Eye::outlineKey() const {
   h = hmix(h,driftX_,65536);
   h = hmix(h,driftY_,65536);
   h = hmix(h,zoom_,16777216);
+  h = hmix(h,squash_,16777216);
+  h = hmix(h,lagX_,65536);
+  h = hmix(h,lagY_,65536);
   return hmix(h,flex_,16777216);
 }
 uint32_t Eye::shapeKey() const {
@@ -555,13 +578,13 @@ bool Eye::lidBands(Rect &upper, Rect &lower) const {
 
 // Quadrat knapp innerhalb des voll gedeckten Kreises, auch bei Subpixelbewegung.
 Rect Eye::solidCore(int e) const {
-  if (!sprites_ || heart_ != 0 || dz_ != 0 || prr_ < 28) return {0,0,-1,-1};
+  if (!sprites_ || squash_!=0 || heart_ != 0 || dz_ != 0 || prr_ < 28) return {0,0,-1,-1};
   const int d = (int)((prr_-2)*.7071f);
   return {(int16_t)(ax_[e]-d),(int16_t)(ay_-d),(int16_t)(ax_[e]+d),(int16_t)(ay_+d)};
 }
 
 Rect Eye::overlayRect(int e) const {
-  int ext = (int)ceilf(prr_) + 3;
+  int ext = (int)ceilf(fmaxf(prr_,prr_/pupilRatio_)) + 3;
   int x0 = -ext, y0 = -ext, x1 = ext, y1 = ext;
   const Mask *ms[2] = {curSpiral_, curHeart_};
   for (const Mask *m : ms) if (m) {
@@ -584,6 +607,12 @@ Rect Eye::overlayRect(int e) const {
 
 // Schneller Zeichner: gleiches Ergebnis wie shade(), aber ohne teure Rechnungen
 // (Spirale/Herz aus den Masken, Pupille, Lider und Augenrand mit Abkürzungen).
+float Eye::pupilEdgeScale(float fy2) const {
+  if (squash_==0 || prr_<.5f) return 1;
+  float s2=fminf(1.f,fy2/(prr_*prr_));
+  return 1.f/sqrtf(1+(pupilRatio_*pupilRatio_-1)*s2);
+}
+
 void Eye::renderRow(int y, int x0, int x1, uint16_t *out, int step) const {
   const Pre &p = p_;
   // Die geschlossene Lidlinie liegt nur zwischen oy+12 und oy+36 (Radius 5).
@@ -595,10 +624,14 @@ void Eye::renderRow(int y, int x0, int x1, uint16_t *out, int step) const {
     return;
   }
   const float py = y + .5f;
-  const float prIn = prr_ - .5f, prIn2 = prIn > 0 ? prIn * prIn : -1.f, prOut2 = (prr_ + .5f) * (prr_ + .5f);
+  // Gleichmäßige Kantenglättung auch bei flachen Pupillen.
+  const float aa = squash_==0 ? 1.f : fmaxf(1.f,pupilRatio_);
+  const float prIn=prr_-.5f*aa, prOut=prr_+.5f*aa;
+  const float prIn2=prIn>0 ? prIn*prIn : -1.f, prOut2=prOut*prOut;
   const bool pupilOn = p.pupilA > 0 && heart_ < .999f;
   const bool pupilFlat = pupilOn && p.pupilA >= 1 && !curSpiral_ && !curHeart_;
-  const float fy = y - ayf_, fy2 = fy * fy;
+  const float fy=(y-ayf_)*pupilRatio_, fy2=fy*fy;
+  const float invAA = squash_==0 ? 1.f : pupilEdgeScale(fy2);
   const int dy = y - ay_;
   const int ybase = (y & 3) * 4;
   // Eine Vierteldrehung speichern, den Rest durch Achsentausch lesen.
@@ -614,7 +647,7 @@ void Eye::renderRow(int y, int x0, int x1, uint16_t *out, int step) const {
       float outer = sqrtf(prOut2-fy2), inner = sqrtf(fmaxf(0,prIn2-fy2));
       auto edgeTo = [&](int end) {
         for (; x < end && x <= last; ++x, out += step) {
-          float dx=x-cx, a=clamp01(prr_+.5f-sqrtf(dx*dx+fy2));
+          float dx=x-cx, a=clamp01(.5f+(prr_-sqrtf(dx*dx+fy2))*invAA);
           float rgb[3] = {p.iris[0],p.iris[1],p.iris[2]};
           mix3(rgb,p.white,a);
           *out = to565(rgb,x,y);
@@ -666,7 +699,7 @@ void Eye::renderRow(int y, int x0, int x1, uint16_t *out, int step) const {
     float pc = 0;
     if (pupilOn) {
       float fx = x - af_[e], d2 = fx * fx + fy2;
-      if (d2 < prOut2) pc = d2 <= prIn2 ? 1.f : clamp01(prr_ - sqrtf(d2) + .5f);
+      if (d2 < prOut2) pc = d2 <= prIn2 ? 1.f : clamp01((prr_-sqrtf(d2))*invAA+.5f);
     }
     const int dx = x - ax_[e];
     uint8_t sa = 0;
@@ -739,7 +772,7 @@ uint16_t Eye::shade(int x, int y) const {
   if (eyeCov > 0) {
     float idx = px - p.ix + side*.29f*p.rx, idy = py - p.iy;
     float d2 = idx*idx + idy*idy;
-    float bound = p.heartOn ? 2*p.hk : fmaxf(p.R+7,p.pr+1);
+    float bound = fmaxf(p.heartOn ? 2*p.hk : p.R+7, fmaxf(prr_,prr_/pupilRatio_)+3);
     if (!extras) {
       float yl = ylid_[x];
       if (py <= yl - .5f) return 0;          // schnell: komplett unterm Oberlid
@@ -758,7 +791,11 @@ uint16_t Eye::shade(int x, int y) const {
         mix3(col, p.white, clamp01(.5f - (best - 3.5f)) * p.spiralA);
       }
       // Pupille
-      if (p.pupilA > 0 && heart_ < .999f) mix3(col, p.white, clamp01(p.pr * (1 - heart_) - d + .5f) * p.pupilA);
+      if (p.pupilA > 0 && heart_ < .999f) {
+        float fy=idy*pupilRatio_;
+        float coverage=clamp01(.5f+(prr_-sqrtf(idx*idx+fy*fy))*pupilEdgeScale(fy*fy));
+        mix3(col,p.white,coverage*p.pupilA);
+      }
       // Herz
       if (p.heartOn) {
         float sd = sdHeart(idx / p.hk, (p.htipY - py) / p.hk) * p.hk;

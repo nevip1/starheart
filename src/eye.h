@@ -70,6 +70,9 @@ private:
   float gx_ = 0, gy_ = 0, tx_ = 0, ty_ = 0;
   float lid_ = 0, low_ = 0, heart_ = 0, dz_ = 0, mad_ = 0, spin_ = 0, dim_ = 1;
   float followX_ = 0, followY_ = 0, flex_ = 0;
+  float squash_=0, lagX_=0, lagY_=0;
+  float pupilRatio_=1;
+  float pupilEdgeScale(float fy2) const;
   float driftX_ = 0, driftY_ = 0, zoom_ = 1;
   uint8_t shakeIndex_ = 2;
   float impact_=0, hold_=0, duration_=0, power_=0;

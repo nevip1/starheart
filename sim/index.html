@@ -175,7 +175,7 @@ $('bCopy').onclick=async()=>{try{await navigator.clipboard.writeText($('cfg').te
 const S={AWAKE:'wach',LOVE:'verliebt',SHAKE:'aufgeschreckt',DIZZY:'schwindelig',MAD:'sauer',SLEEPY:'müde',SLEEP:'schläft'};
 const HINT={wach:'schaut sich neugierig um',verliebt:'Herzpupille nach dem Antippen',aufgeschreckt:'schaut sich erschrocken um',schwindelig:'Spiralen',sauer:'beleidigt nach dem Schütteln – antippen versöhnt',müde:'Lider werden schwer',schläft:'Display gedimmt – antippen weckt'};
 let st=S.AWAKE,stT=0,idle=0,night=false;
-const A={dx:0,dy:0,zoom:1,fx:0,fy:0,flex:0,gx:0,gy:0,tx:0,ty:0,lid:0,lidT:0,low:0,lowT:0,heart:0,heartT:0,spin:0,dz:0,dzT:0,dim:1,dimT:1};
+const A={squash:0,lagX:0,lagY:0,dx:0,dy:0,zoom:1,fx:0,fy:0,flex:0,gx:0,gy:0,tx:0,ty:0,lid:0,lidT:0,low:0,lowT:0,heart:0,heartT:0,spin:0,dz:0,dzT:0,dim:1,dimT:1};
 let glanceIn=1.5,looking=false,secondLook=false,waking=false,tilt={x:0,y:0},tiltOn=false,zs=[];
 // Zeiten in ms, Blick x/y, Pupillengröße und beide Lider in Prozent (src/motions.h).
 const motions={"Staunen":[[0,0,0,100,0,0],[160,0,-55,65,0,0],[460,0,-75,121,0,0],[900,0,-60,116,0,0],[1230,0,0,100,0,0]],"Fliegenjagd":[[0,0,0,100,0,0],[250,-86,-40,87,0,0],[580,-20,-90,87,0,0],[840,72,-36,87,0,0],[1110,81,31,96,0,0],[1350,11,45,103,0,0],[1530,39,-60,75,0,0],[1860,0,0,100,0,0]],"Schüchtern":[[0,0,0,100,0,0],[280,62,54,112,23,5],[950,65,48,112,23,5],[1090,0,-42,118,9,12],[1370,0,-42,118,9,12],[1590,50,45,109,19,10],[1920,0,0,100,0,0]],"Augenrollen":[[0,0,0,100,0,0],[260,-88,15,94,29,0],[480,-65,-63,94,21,0],[670,0,-92,94,16,0],[850,67,-59,94,21,0],[1100,86,8,94,29,0],[1490,86,8,94,29,0],[1820,0,0,100,0,0]],"Nicken":[[0,0,0,100,0,0],[170,0,-48,107,0,8],[340,0,60,101,16,0],[510,0,-48,107,0,8],[680,0,60,101,16,0],[870,0,-16,108,0,17],[1200,0,0,100,0,0]],"Spähen":[[0,0,0,100,0,0],[300,-70,0,83,32,14],[680,-70,0,83,32,14],[860,77,-20,83,32,14],[1300,77,-20,83,32,14],[1480,0,-20,111,0,0],[1810,0,0,100,0,0]],"Jubel":[[0,0,0,100,0,0],[120,0,28,76,15,0],[320,-37,-62,119,0,37],[530,0,5,96,0,15],[730,37,-72,120,0,38],[920,0,5,99,0,16],[1110,0,-55,117,0,32],[1370,0,-55,117,0,32],[1700,0,0,100,0,0]],"Kuscheln":[[0,0,0,100,0,0],[390,-54,-23,108,15,43],[810,59,-32,112,12,46],[1260,-42,-23,108,15,43],[1700,0,-27,115,8,36],[2030,0,0,100,0,0]],"Traurig":[[0,0,0,100,0,0],[170,0,-34,86,0,0],[540,0,68,124,27,0],[1310,0,68,124,27,0],[1530,-57,37,120,19,0],[1780,-57,37,120,19,0],[2050,0,72,123,30,0],[2380,0,0,100,0,0]],"Nervös":[[0,0,0,100,0,0],[130,0,-25,59,0,0],[300,-89,-23,64,0,0],[580,-89,-23,64,0,0],[740,86,12,68,0,0],[960,86,12,68,0,0],[1120,-48,-41,58,0,0],[1280,52,-41,58,0,0],[1500,0,44,77,13,0],[1830,0,0,100,0,0]],"Frösteln":[[0,0,0,100,0,0],[160,0,25,78,18,8],[240,34,37,78,18,8],[325,-34,13,78,18,8],[410,34,37,78,18,8],[495,-34,13,78,18,8],[580,34,37,78,18,8],[665,-34,13,78,18,8],[750,34,37,78,18,8],[835,-34,13,78,18,8],[920,34,37,78,18,8],[1005,-34,13,78,18,8],[1090,34,37,78,18,8],[1175,-34,13,78,18,8],[1260,34,37,78,18,8],[1345,-34,13,78,18,8],[1540,0,41,85,22,10],[1870,0,0,100,0,0]],"Erschrecken":[[0,0,0,100,0,0],[120,0,-72,49,0,0],[460,0,-72,49,0,0],[660,-69,-38,80,0,0],[930,-69,-38,80,0,0],[1090,46,-12,89,0,0],[1420,0,0,100,0,0]]};
@@ -312,13 +312,18 @@ function update(dt){
    power=ease(power,Math.min(1,.68*impact+.23*duration),6,dt);
    phaseAngle+=2*Math.PI*dt*pace*(2.12+.85*power-.52*t);
    const phase=phaseAngle+.15*Math.sin(.61*phaseAngle+bias);
-   let x=Math.sin(phase),y=Math.cos(phase*1.35+bias);
-   if(shakeIndex===1){x=-Math.cos(phase);y=Math.sin(phase*.82+bias)}
-   if(shakeIndex===2){x=Math.sin(phase*.77);y=-Math.sin(phase*1.14+bias)}
+   let ax=phase,ay=phase*1.35+bias+Math.PI/2;
+   if(shakeIndex===1){ax=phase-Math.PI/2;ay=phase*.82+bias}
+   if(shakeIndex===2){ax=phase*.77;ay=phase*1.14+bias+Math.PI}
+   const x=Math.sin(ax),y=Math.sin(ay),vx=Math.cos(ax),vy=Math.cos(ay);
+   A.squash=swing*(.76+.24*power)*(smooth((y-.24)/.72)-.38*smooth((-vy-.25)/.75));
+   A.lagX=-direction*vx*swing*(8+5*power);
+   A.lagY=-vy*swing*(10+6*power);
    A.zoom=1-(.14+.19*power)*room;
    A.dx=direction*(36+49*power)*swing*x;
    A.dy=(43+65*power)*swing*y;
  }else{
+   A.squash=ease(A.squash,0,21,dt);A.lagX=ease(A.lagX,0,21,dt);A.lagY=ease(A.lagY,0,21,dt);
    A.dx=ease(A.dx,0,15,dt);A.dy=ease(A.dy,0,15,dt);A.zoom=ease(A.zoom,1,12,dt);
  }
  A.heartT=st===S.LOVE?1:0;A.heart=ease(A.heart,A.heartT,12,dt);
@@ -335,8 +340,9 @@ function update(dt){
 function heartPath(cx,cy,s){ctx.beginPath();ctx.moveTo(cx,cy+s*.9);ctx.bezierCurveTo(cx-s*1.5,cy-s*.1,cx-s*.9,cy-s*1.25,cx,cy-s*.45);ctx.bezierCurveTo(cx+s*.9,cy-s*1.25,cx+s*1.5,cy-s*.1,cx,cy+s*.9);ctx.closePath()}
 function draw(){
  ctx.fillStyle='#000';ctx.fillRect(0,0,W,W);
- const rx=P.eyeW*(1-.32*A.flex)*A.zoom,ry=P.eyeH*(1+A.flex)*A.zoom;
- const oy=C-7+10*A.fy+A.dy;
+ const rx=P.eyeW*(1-.32*A.flex)*A.zoom*(1+.045*A.squash),ry=P.eyeH*(1+A.flex)*A.zoom*(1-.43*A.squash);
+ const maxY=Math.sqrt(Math.max(0,(230-Math.max(rx,ry))**2-(rx+6)**2));
+ const oy=C+Math.max(-maxY,Math.min(maxY,-7+10*A.fy+A.dy));
  const room=Math.max(0,Math.sqrt(Math.max(0,(230-Math.max(rx,ry))**2-(oy-C)**2))-rx-6);
  const ox=C+Math.max(-room,Math.min(room,11*A.fx+A.dx));
  const iris=col.iris,pupil=col.white;
@@ -345,12 +351,12 @@ function draw(){
  ctx.translate(side*(rx+6),0);
  ctx.save();ctx.beginPath();ctx.ellipse(ox,oy,rx,ry,side*.3,0,Math.PI*2);ctx.clip();
  ctx.fillStyle=iris;ctx.fillRect(0,0,W,W);
- const ix=ox-side*.29*rx+A.gx*P.gazeRange*A.zoom,iy=oy+.09*ry+A.gy*P.gazeRange*A.zoom;
+ const ix=ox-side*.29*rx+(A.gx*P.gazeRange+A.lagX)*A.zoom,iy=oy+.09*ry+(A.gy*P.gazeRange+A.lagY)*A.zoom*(1-.43*A.squash);
  // pupil: circle -> heart -> spiral
  const pr=P.pupil*A.zoom*A.scale*(st===S.SLEEPY?1.15:1)*(1-.2*(A.mad||0));
  if(A.dz>.05){ctx.save();ctx.translate(ix,iy);ctx.rotate(A.spin);ctx.strokeStyle=col.white;ctx.lineWidth=7;ctx.lineCap='round';ctx.beginPath();for(let a=0;a<Math.PI*6;a+=.15){const r=a/(Math.PI*6)*P.iris*.85;ctx.lineTo(Math.cos(a)*r,Math.sin(a)*r)}ctx.globalAlpha=A.dz;ctx.stroke();ctx.restore()}
  ctx.globalAlpha=1-A.dz;
- ctx.fillStyle=pupil;ctx.beginPath();ctx.arc(ix,iy,pr*(1-A.heart*.999),0,Math.PI*2);ctx.fill();
+ ctx.fillStyle=pupil;ctx.beginPath();ctx.ellipse(ix,iy,pr*(1-A.heart*.999)*(1+.14*A.squash),pr*(1-A.heart*.999)*(1-.71*A.squash),0,0,Math.PI*2);ctx.fill();
  if(A.heart>.02){ctx.fillStyle=col.heart;const s=pr*(.7+.5*A.heart)*(1+.06*Math.sin(stT*12));heartPath(ix,iy+pr*.1,s);ctx.fill()}
  ctx.globalAlpha=1;
  // upper lid

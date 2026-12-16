@@ -108,6 +108,37 @@ int main() {
     assert(eye.mood()==Mood::AWAKE);
   }
   assert(keys[0]!=keys[1] && keys[1]!=keys[2] && keys[0]!=keys[2]);
+  // Die schwarze Pupille im blauen Ring anhand der eingeschlossenen Pixel messen.
+  // Verschieben allein darf diesen Test nicht bestehen.
+  Eye bounce(EyeConfig{});
+  assert(bounce.buildSprites());
+  eyeSeed(93);
+  bounce.shake(1);
+  bool squeezed=false, stretched=false;
+  for (int i=0;i<165;++i) {
+    bounce.driveShake(1);
+    bounce.update(1.f/60);
+    bounce.prepare();
+    Rect area=bounce.contentRect();
+    int width=0, height=0;
+    for (int y=area.y0; y<=area.y1; ++y) {
+      uint16_t row[466];
+      bounce.renderRow(y,0,465,row,1);
+      int x=area.x0, mid=(area.x0+area.x1)/2;
+      while(x<mid && !row[x]) ++x;
+      while(x<mid && row[x]) ++x;
+      int start=x;
+      while(x<mid && !row[x]) ++x;
+      if (x<mid && x>start) {
+        ++height;
+        if (x-start>width) width=x-start;
+      }
+    }
+    squeezed |= height>8 && width>2*height;
+    stretched |= width>20 && height>width*1.12f;
+  }
+  assert(squeezed && stretched);
+
   // Gleicher Zufallsstart: Stärke und Dauer müssen jeweils den Ausschlag erhöhen.
   auto range = [&](float force) {
     Eye probe(EyeConfig{});
