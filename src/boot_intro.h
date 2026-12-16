@@ -13,6 +13,7 @@ class BootIntro {
   };
   Shape parts[5];
   EyeConfig cfg;
+  unsigned variant=0;
   float pop=0, wink=0, merge=0;
   float titleScale=1, titleAlpha=0;
   static constexpr float LogoX=118.5f, LogoY=232.5f, MarkX=181, MarkY=-14;
@@ -178,12 +179,16 @@ public:
       vx*=k; vy*=k; ++hits; age=0;
     }
   };
-  static Ball bounce(unsigned ms) {
+  static Ball bounce(unsigned ms,unsigned path=0) {
     Ball b;
+    if(path==1){b.vx=830;b.vy=-870;}
+    if(path==2){b.vx=-1090;b.vy=430;}
+    if(path==3){b.vx=540;b.vy=1060;}
     for(unsigned i=2;i<=ms;i+=2)b.advance();
     return b;
   }
-  void reset(const EyeConfig &config=EyeConfig{}) {
+  void reset(const EyeConfig &config=EyeConfig{},unsigned path=0) {
+    variant=path%4;
     cfg=config; previous={0,0,-1,-1}; last=-1;
     titleAlpha=0; titleScale=1;
     for(auto &s:parts)s=Shape{};
@@ -198,6 +203,9 @@ public:
     titleScale=1; titleAlpha=smooth(ms/185)*(1-smooth((ms-800)/180));
     pop=smooth((ms-130)/190)+.15f*sinf(3.141593f*clamp((ms-280)/210));
     wink=smooth((ms-490)/85)*(1-smooth((ms-575)/100));
+    if(variant==1)wink=smooth((ms-350)/75)*(1-smooth((ms-440)/70))+smooth((ms-530)/65)*(1-smooth((ms-620)/65));
+    if(variant==2)pop*=1+.17f*sinf(6.283185f*clamp((ms-380)/390));
+    if(variant==3)wink=smooth((ms-385)/90)*(1-smooth((ms-635)/85));
     merge=smooth((ms-710)/240);
     for(auto &s:parts)s=Shape{};
     if(elapsed>=850 && elapsed<Split) {
@@ -205,7 +213,7 @@ public:
       float x=81,y=0,angle=0,rx=14,ry=14;
       if(elapsed>=Launch) {
         unsigned time=(elapsed<Catch?elapsed:Catch)-Launch;
-        Ball b=bounce(time);
+        Ball b=bounce(time,variant);
         x=b.x; y=b.y;
         float contact=1-smooth((b.age-24)/65.f);
         float flight=smooth(time/75.f);

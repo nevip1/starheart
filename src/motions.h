@@ -2,7 +2,7 @@
 #include <stdint.h>
 
 // Kleine Bewegungsabläufe statt Videobildern. Die ersten sechs laufen auch im Leerlauf.
-enum class Motion : uint8_t { Wonder, Track, Shy, Roll, Nod, Peek, Excited, Nuzzle, Sad, Anxious, Shiver, Startle, Count };
+enum class Motion : uint8_t { Wonder, Track, Shy, Roll, Nod, Peek, Excited, Nuzzle, Sad, Anxious, Shiver, Startle, Purr, Melt, ChinLift, Nestle, Tickle, Soothe, Boop, Inspect, SideEye, Glare, Sulky, Dodge, Skip, Rattle, Unsure, Float, Dangle, Invert, HangPeek, Lift, Hello, Land, Settle, Firefly, Drift, Listen, Recall, Doze, Horizon, Sneak, Breathe, Spark, Recharge, Spent, Count };
 struct Pose { float x=0, y=0, scale=1, upper=0, lower=0; };
 namespace animation {
   struct Key { uint16_t ms; int8_t x, y; uint8_t scale, upper, lower; };
@@ -106,6 +106,40 @@ inline bool sampleMotion(Motion id, float seconds, Pose &pose) {
   static const Key Startle[] = {
     {0, 0, 0, 100, 0, 0}, {120, 0, -72, 49, 0, 0}, {460, 0, -72, 49, 0, 0}, {660, -69, -38, 80, 0, 0}, {930, -69, -38, 80, 0, 0}, {1090, 46, -12, 89, 0, 0}, {1420, 0, 0, 100, 0, 0}
   };
+  static const Key Purr[] = {{0,0,0,100,0,0},{320,-40,-18,109,10,34},{660,24,-32,116,6,46},{990,-28,-20,112,8,39},{1340,17,-38,118,4,48},{1760,0,-21,111,8,32},{2200,0,0,100,0,0}};
+  static const Key Melt[] = {{0,0,0,100,0,0},{250,0,-50,114,0,25},{790,28,40,122,30,39},{1460,34,48,118,34,40},{1850,0,20,110,21,24},{2400,0,0,100,0,0}};
+  static const Key ChinLift[] = {{0,0,0,100,0,0},{190,0,30,94,9,0},{480,10,-71,119,0,45},{830,10,-71,119,0,45},{1150,-52,-35,114,4,30},{1510,0,-46,120,0,42},{1900,0,0,100,0,0}};
+  static const Key Nestle[] = {{0,0,0,100,0,0},{400,-76,24,118,19,23},{880,-79,28,120,20,31},{1170,-35,-25,109,9,25},{1550,-67,8,115,18,37},{2070,0,0,100,0,0}};
+  static const Key Tickle[] = {{0,0,0,100,0,0},{140,-54,8,81,0,4},{310,62,-42,110,0,42},{450,-47,-10,102,7,28},{660,40,-45,118,0,45},{990,0,-28,112,0,39},{1400,0,0,100,0,0}};
+  static const Key Soothe[] = {{0,0,0,100,0,0},{430,0,40,105,36,12},{950,0,22,110,32,19},{1600,0,-35,117,8,34},{2000,0,-35,117,8,34},{2550,0,0,100,0,0}};
+  static const Key Boop[] = {{0,0,0,100,0,0},{110,0,32,67,19,4},{300,0,-44,121,0,15},{590,0,-28,114,0,10},{990,0,0,100,0,0}};
+  static const Key Inspect[] = {{0,0,0,100,0,0},{160,64,10,77,0,0},{380,74,28,89,8,0},{850,74,28,89,8,0},{1100,5,0,118,0,0},{1540,0,0,100,0,0}};
+  static const Key SideEye[] = {{0,0,0,100,0,0},{230,84,1,98,32,3},{1040,84,1,98,32,3},{1240,53,-14,87,36,5},{1760,0,0,100,0,0}};
+  static const Key Glare[] = {{0,0,0,100,0,0},{150,-22,27,76,41,8},{490,12,20,75,43,10},{1320,12,20,75,43,10},{1840,0,0,100,0,0}};
+  static const Key Sulky[] = {{0,0,0,100,0,0},{340,-83,42,110,34,0},{1310,-83,42,110,34,0},{1490,7,20,96,24,0},{1660,-83,42,110,34,0},{2550,0,0,100,0,0}};
+  static const Key Dodge[] = {{0,0,0,100,0,0},{100,-97,-20,78,8,0},{320,-92,-14,88,16,0},{640,60,22,101,21,0},{1120,0,0,100,0,0}};
+  static const Key Skip[] = {{0,0,0,100,0,0},{140,0,40,89,14,0},{360,36,-82,113,0,33},{590,-24,22,94,7,8},{810,-40,-56,112,0,31},{1230,0,0,100,0,0}};
+  static const Key Rattle[] = {{0,0,0,100,0,0},{150,70,13,83,0,0},{350,-63,5,89,0,0},{520,43,-18,94,0,4},{690,-24,-8,97,0,0},{960,0,0,100,0,0}};
+  static const Key Unsure[] = {{0,0,0,100,0,0},{250,-44,26,104,18,9},{520,-44,26,104,18,9},{780,74,-33,81,0,0},{1240,74,-33,81,0,0},{1650,0,0,100,0,0}};
+  static const Key Float[] = {{0,0,0,100,0,0},{240,17,-70,87,0,0},{660,-64,-24,99,0,7},{1090,49,34,107,12,0},{1580,0,0,100,0,0}};
+  static const Key Dangle[] = {{0,0,0,100,0,0},{210,0,-99,76,0,0},{520,48,-77,104,0,8},{890,-42,-88,97,0,0},{1300,0,-100,109,0,6},{1760,0,0,100,0,0}};
+  static const Key Invert[] = {{0,0,0,100,0,0},{180,0,46,79,15,0},{480,0,-100,116,0,16},{850,0,-75,103,0,0},{1180,0,-96,111,0,6},{1500,0,0,100,0,0}};
+  static const Key HangPeek[] = {{0,0,0,100,0,0},{300,75,-80,92,0,0},{800,75,-80,92,0,0},{1060,-75,-80,92,0,0},{1560,-75,-80,92,0,0},{2010,0,0,100,0,0}};
+  static const Key Lift[] = {{0,0,0,100,0,0},{140,0,72,83,10,0},{430,0,-66,122,0,8},{960,0,-61,118,0,12},{1400,0,0,100,0,0}};
+  static const Key Hello[] = {{0,0,0,100,0,0},{240,62,-31,116,0,18},{490,0,20,105,9,0},{770,0,-41,115,0,34},{1230,0,0,100,0,0}};
+  static const Key Land[] = {{0,0,0,100,0,0},{120,0,54,88,26,16},{310,0,-38,112,0,5},{540,0,20,99,9,0},{880,0,0,100,0,0}};
+  static const Key Settle[] = {{0,0,0,100,0,0},{290,42,42,93,18,6},{560,17,20,109,14,8},{1040,0,-19,106,0,12},{1480,0,0,100,0,0}};
+  static const Key Firefly[] = {{0,0,0,100,0,0},{190,-78,-32,87,0,0},{540,-46,-84,82,0,0},{770,-46,-84,82,0,0},{990,49,-52,78,0,0},{1300,72,34,92,0,0},{1530,12,0,113,0,0},{2010,0,0,100,0,0}};
+  static const Key Drift[] = {{0,0,0,100,0,0},{660,52,-63,111,4,0},{1520,41,-71,116,5,0},{2100,-24,-50,108,7,0},{2780,0,0,100,0,0}};
+  static const Key Listen[] = {{0,0,0,100,0,0},{200,-82,-7,91,0,0},{820,-82,-7,91,0,0},{960,-97,-28,78,0,0},{1630,-97,-28,78,0,0},{2110,0,0,100,0,0}};
+  static const Key Recall[] = {{0,0,0,100,0,0},{440,33,46,105,20,0},{1010,33,46,105,20,0},{1160,0,-79,66,0,0},{1490,0,-64,117,0,17},{2020,0,0,100,0,0}};
+  static const Key Doze[] = {{0,0,0,100,0,0},{650,0,42,110,42,0},{1070,0,60,115,52,0},{1250,0,-36,84,0,0},{1680,0,-26,99,0,0},{2260,0,0,100,0,0}};
+  static const Key Horizon[] = {{0,0,0,100,0,0},{320,-91,5,90,14,0},{1710,91,5,90,14,0},{2010,91,5,90,14,0},{2400,0,0,100,0,0}};
+  static const Key Sneak[] = {{0,0,0,100,0,0},{380,71,52,95,28,8},{910,71,52,95,28,8},{1090,-74,40,82,21,6},{1690,0,0,100,0,0}};
+  static const Key Breathe[] = {{0,0,0,100,0,0},{740,0,-19,110,0,9},{1220,0,-19,110,0,9},{2130,0,19,96,12,0},{2850,0,0,100,0,0}};
+  static const Key Spark[] = {{0,0,0,100,0,0},{130,0,24,75,9,0},{370,0,-75,120,0,37},{600,0,18,93,0,0},{840,0,-50,117,0,27},{1380,0,0,100,0,0}};
+  static const Key Recharge[] = {{0,0,0,100,0,0},{520,0,52,105,38,0},{1140,0,-48,120,0,33},{1590,0,-48,120,0,33},{2140,0,0,100,0,0}};
+  static const Key Spent[] = {{0,0,0,100,0,0},{510,-33,48,108,35,0},{1230,-33,65,115,51,0},{1460,0,4,98,23,0},{2010,0,56,113,43,0},{2790,0,0,100,0,0}};
   static const Clip clips[] = {
     {Wonder, sizeof(Wonder) / sizeof(Key)},
     {Track, sizeof(Track) / sizeof(Key)},
@@ -119,7 +153,43 @@ inline bool sampleMotion(Motion id, float seconds, Pose &pose) {
     {Anxious, sizeof(Anxious) / sizeof(Key)},
     {Shiver, sizeof(Shiver) / sizeof(Key)},
     {Startle, sizeof(Startle) / sizeof(Key)},
+    {Purr,sizeof(Purr)/sizeof(Key)},
+    {Melt,sizeof(Melt)/sizeof(Key)},
+    {ChinLift,sizeof(ChinLift)/sizeof(Key)},
+    {Nestle,sizeof(Nestle)/sizeof(Key)},
+    {Tickle,sizeof(Tickle)/sizeof(Key)},
+    {Soothe,sizeof(Soothe)/sizeof(Key)},
+    {Boop,sizeof(Boop)/sizeof(Key)},
+    {Inspect,sizeof(Inspect)/sizeof(Key)},
+    {SideEye,sizeof(SideEye)/sizeof(Key)},
+    {Glare,sizeof(Glare)/sizeof(Key)},
+    {Sulky,sizeof(Sulky)/sizeof(Key)},
+    {Dodge,sizeof(Dodge)/sizeof(Key)},
+    {Skip,sizeof(Skip)/sizeof(Key)},
+    {Rattle,sizeof(Rattle)/sizeof(Key)},
+    {Unsure,sizeof(Unsure)/sizeof(Key)},
+    {Float,sizeof(Float)/sizeof(Key)},
+    {Dangle,sizeof(Dangle)/sizeof(Key)},
+    {Invert,sizeof(Invert)/sizeof(Key)},
+    {HangPeek,sizeof(HangPeek)/sizeof(Key)},
+    {Lift,sizeof(Lift)/sizeof(Key)},
+    {Hello,sizeof(Hello)/sizeof(Key)},
+    {Land,sizeof(Land)/sizeof(Key)},
+    {Settle,sizeof(Settle)/sizeof(Key)},
+    {Firefly,sizeof(Firefly)/sizeof(Key)},
+    {Drift,sizeof(Drift)/sizeof(Key)},
+    {Listen,sizeof(Listen)/sizeof(Key)},
+    {Recall,sizeof(Recall)/sizeof(Key)},
+    {Doze,sizeof(Doze)/sizeof(Key)},
+    {Horizon,sizeof(Horizon)/sizeof(Key)},
+    {Sneak,sizeof(Sneak)/sizeof(Key)},
+    {Breathe,sizeof(Breathe)/sizeof(Key)},
+    {Spark,sizeof(Spark)/sizeof(Key)},
+    {Recharge,sizeof(Recharge)/sizeof(Key)},
+    {Spent,sizeof(Spent)/sizeof(Key)},
+
   };
+  static_assert(sizeof(clips)/sizeof(Clip)==(unsigned)Motion::Count,"Missing clip");
   if ((unsigned)id >= (unsigned)Motion::Count) return false;
   return animation::sample(clips[(unsigned)id],seconds,pose);
 }

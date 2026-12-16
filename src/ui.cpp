@@ -139,23 +139,22 @@ void leave() {
   inMenu=false; release();
 }
 bool dirty() { return redraw; }
-// Four touch pages. BOOT/serial can still focus every control independently.
-static const int pages[]={0,1,1,2,3,3};
+// Three touch pages. BOOT/serial can still focus every control independently.
+static const int pages[]={0,1,1,2,2};
 static void focus(unsigned n) {
   item=n; redraw=true;
-  if(item==4) scanCard();
+  if(item==3) scanCard();
 }
 bool action(Action a) {
   if(a==Action::Back)return true;
   buttonFocus=true;
-  if(a==Action::Next) focus((item+1)%6);
+  if(a==Action::Next) focus((item+1)%5);
   else switch(item) {
     case 0: settings.color=(settings.color+1)%5;break;
     case 1: settings.brightness=(settings.brightness+1)%5;break;
     case 2: settings.sleep=(settings.sleep+1)%4;break;
-    case 3: settings.vibration^=1;break;
-    case 4: scanCard();break;
-    case 5: return true;
+    case 3: scanCard();break;
+    case 4: return true;
   }
   redraw=true;return false;
 }
@@ -166,8 +165,8 @@ bool gesture(int x,int y,int endX,int endY) {
   bool swipe=abs(dx)>=48 && abs(dx)>abs(dy);
   if(swipe || (abs(dx)<25 && abs(dy)<25 && y>=-10 && y<59 && (x<61 || x>=259))) {
     int direction=swipe?(dx<0?1:-1):(x<61?-1:1);
-    const unsigned start[]={0,1,3,4};
-    focus(start[(page+direction+4)%4]);return false;
+    const unsigned start[]={0,1,3};
+    focus(start[(page+direction+3)%3]);return false;
   }
   if(abs(dx)>30 || abs(dy)>30)return false;
   if(y>=251 && y<=327 && x>=73 && x<=247)return true;
@@ -177,11 +176,7 @@ bool gesture(int x,int y,int endX,int endY) {
     if(y>=83 && y<148) {settings.brightness=x/64;item=1;}
     if(y>=181 && y<245) {settings.sleep=x/80;item=2;}
   }
-  if(page==2) {
-    if(y>=96 && y<194) {settings.vibration^=1;item=3;}
-
-  }
-  if(page==3 && y>=160 && y<245)focus(4);
+  if(page==2 && y>=160 && y<245)focus(3);
   return false;
 }
 static void pill(int x,int y,int w,int h,uint16_t color) {
@@ -211,13 +206,13 @@ static void choices(int y,const char *const *names,int count,int selected) {
 void paintMenu() {
   clear();redraw=false;
   int page=pages[item];
-  const char *titles[]={"EYES","DISPLAY","DEVICE","SD CARD"};
+  const char *titles[]={"EYES","DISPLAY","SD CARD"};
   const char *names[]={"SAPPHIRE","ICE BLUE","VIOLET","JADE","CHERRY"};
   const char *levels[]={"25","45","65","85","100"};
   const char *times[]={"15S","45S","2M","5M"};
 
   label(titles[page],10,3,Ink);
-  for(int i=0;i<4;++i)pill(126+i*18,42,12,6,i==page?Blue:0x2988);
+  for(int i=0;i<3;++i)pill(136+i*18,42,12,6,i==page?Blue:0x2988);
   for(int side:{-1,1}) {
     int cx=160+side*132;
     pill(cx-22,2,44,44,0x10E5);
@@ -238,12 +233,6 @@ void paintMenu() {
   } else if(page==1) {
     label("BRIGHTNESS",64,2,item==1?Blue:Ink);choices(91,levels,5,settings.brightness);
     label("SLEEP AFTER",164,2,item==2?Blue:Ink);choices(190,times,4,settings.sleep);
-  } else if(page==2) {
-    pill(4,112,312,64,0x10E5);
-    textAt(88,144,"VIBRATION",item==3?Blue:Ink);
-    pill(213,123,86,42,settings.vibration?0x0472:0x31C8);
-    pill(settings.vibration?260:218,128,32,32,Ink);
-
   } else {
     char info[28];
     if(sdReady)snprintf(info,sizeof(info),"%u MIB",capacity);
@@ -252,16 +241,16 @@ void paintMenu() {
     label(status,130,2,Ink);
     pill(46,170,228,62,0x10E5);textAt(160,201,"RESCAN",Blue,3);
   }
-  pill(77,258,166,60,buttonFocus&&item==5?Blue:0x1949);
-  textAt(160,288,"DONE",buttonFocus&&item==5?0:Ink,3);
-  if(buttonFocus && item!=5) {
-    int y[]={205,115,214,144,201};
+  pill(77,258,166,60,buttonFocus&&item==4?Blue:0x1949);
+  textAt(160,288,"DONE",buttonFocus&&item==4?0:Ink,3);
+  if(buttonFocus && item!=4) {
+    int y[]={205,115,214,201};
     rect(0,y[item]-13,3,26,0xFFFF);
   }
 }
-bool beginBoot() {
+bool beginBoot(unsigned variant) {
   booting=true;
-  EyeConfig cfg; apply(cfg); intro.reset(cfg);
+  EyeConfig cfg; apply(cfg); intro.reset(cfg,variant);
   return true;
 }
 bool builtInBoot() { return booting; }

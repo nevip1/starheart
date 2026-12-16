@@ -135,9 +135,29 @@ void Eye::poke() {
     waking_ = true;
   }
 }
+void Eye::power(bool charging,bool low) {
+  bool connected=charging&&!personality.charging;
+  bool drained=low&&!charging&&(!personality.low||personality.charging);
+  personality.charging=charging;personality.low=low;
+  if(connected)respond(Cue::Charge);
+  else if(drained)respond(Cue::Low);
+}
+void Eye::respond(Cue cue) {
+  if(cue==Cue::Count)return;
+  bool sensor=cue==Cue::Gentle||cue==Cue::Lift||cue==Cue::Flip||cue==Cue::Land;
+  if(sensor&&(protect_>0||st_==Mood::SHAKE||st_==Mood::LOVE))return;
+  Motion choice=personality.choose(cue,rnd());
+  if((cue==Cue::Pet||cue==Cue::Poke)&&personality.trust>.65f&&
+      personality.irritation<.1f&&rnd()<.17f&&st_!=Mood::LOVE){tap();protect_=1;return;}
+  react(choice);
+  protect_=sensor?.8f:1.2f;
+}
 void Eye::react(Motion motion) {
   idle_ = 0;
   setMood(Mood::AWAKE);
+  startPose_={gx_,gy_,scale_,lid_,low_};
+  tempo_=.81f+.25f*personality.energy+.095f*rnd();
+  mirror_=rnd()<.5f?-1:1;
   motion_ = motion; elapsed_ = 0;
 }
 void Eye::tap() {
@@ -149,6 +169,7 @@ void Eye::tap() {
 void Eye::shake(float strength) {
   poke();
   if (st_ == Mood::SHAKE) return; // Sensor-Nachschwingen startet den Clip nicht neu.
+  personality.energy=clamp01(personality.energy-.07f);
   shakeIndex_ = (shakeIndex_ + (rnd()<.5f ? 1 : 2)) % 3;
   pace_ = .93f+.14f*rnd();
   bias_ = 2*PI_F*rnd();
@@ -187,6 +208,9 @@ void Eye::update(float dt) {
     if (stT_>.7f) stT_=ease(stT_,.7f,3,dt);
     else stT_=fminf(.7f,stT_+dt);
   } else stT_+=dt;
+  personality.tick(dt,st_==Mood::SLEEP);
+  protect_=fmaxf(0,protect_-dt);
+  petLevel_=easeSnap(petLevel_,petTarget_,12,dt);
   idle_ += dt;
   if (st_ == Mood::AWAKE && idle_ > c_.sleepAfter_s) setMood(Mood::SLEEPY);
   if (st_ == Mood::SLEEPY && stT_ > 8) setMood(Mood::SLEEP);
@@ -200,14 +224,28 @@ void Eye::update(float dt) {
 
   // Leerlauf unterbricht weder Eingaben noch das Einschlafen.
   if (st_ == Mood::AWAKE && !tiltOn_ && motion_ == Motion::Count && (nextAct_ -= dt) <= 0) {
-    motion_ = (Motion)((unsigned)(rnd()*6) % 6);
+    motion_ = personality.choose(Cue::Idle,rnd());
+    tempo_=.75f+.34f*personality.energy+.1f*rnd();
+    mirror_=rnd()<.5f?-1:1;
+    startPose_={gx_,gy_,scale_,lid_,low_};
     elapsed_ = 0;
   }
-  if (motion_ != Motion::Count) elapsed_ += dt;
+  if (motion_ != Motion::Count) elapsed_ += dt*tempo_;
   bool active = burst || sampleMotion(motion_, elapsed_, pose);
+  if(active&&!burst) {
+    pose.x*=mirror_;
+    float u=clamp01(elapsed_/.135f);u=u*u*(3-2*u);
+    auto mix=[u](float a,float b){return a+(b-a)*u;};
+    pose={mix(startPose_.x,pose.x),mix(startPose_.y,pose.y),mix(startPose_.scale,pose.scale),
+          mix(startPose_.upper,pose.upper),mix(startPose_.lower,pose.lower)};
+  }
+  if(st_==Mood::AWAKE&&petLevel_>0) {
+    pose.lower=fmaxf(pose.lower,.38f*petLevel_);
+    pose.scale+=.11f*petLevel_;
+  }
   if (!active && motion_ != Motion::Count) {
     motion_ = Motion::Count;
-    nextAct_ = 5 + rnd()*5;
+    nextAct_ = 3.5f+4*(1-personality.curiosity)+rnd()*4;
     looking_ = secondLook_ = false;
     glanceIn_ = 1.6f;
   }
@@ -241,7 +279,7 @@ void Eye::update(float dt) {
         looking_ = true;
         tx_ = (rnd() < .5f ? -1 : 1) * (.64f + .3f * rnd());
         ty_ = -.48f + .8f * rnd();
-        secondLook_ = rnd() < .38f; glanceIn_ = .55f + rnd() * .8f;
+        secondLook_ = rnd() < .12f+.45f*personality.curiosity; glanceIn_ = .55f + rnd() * .8f;
       }
     } else if (!looking_) {
       tx_ = ty_ = 0;
@@ -472,6 +510,20 @@ bool Eye::classify(Coverage &map) const {
   if (squash_!=0 || zAny_ || p_.lineOn || heart_ != 0 || dz_ != 0 || !sprites_) return false;
   const float radius = TILE*.707107f + .5f;
   float outer = prr_+radius, inner = fmaxf(0,prr_-radius);
+  // Reduce each row of tiles to two conservative horizontal intervals
+  // per eye. Reuse these bounds across all columns instead of scanning
+  // every pixel row again for each of the 30 columns.
+  Span ranges[GRID][2];
+  for(int j=0;j<GRID;++j)for(int e=0;e<2;++e) {
+    Span &r=ranges[j][e]; r=spans_[j*TILE][e];
+    for(int y=j*TILE+1;y<(j+1)*TILE && y<466;++y) {
+      const Span &s=spans_[y][e];
+      if(s.o0<r.o0)r.o0=s.o0;
+      if(s.o1>r.o1)r.o1=s.o1;
+      if(s.i0>r.i0)r.i0=s.i0;
+      if(s.i1<r.i1)r.i1=s.i1;
+    }
+  }
   for (int i=0; i<GRID; ++i) {
     int x=i*TILE, right=x+TILE-1;
     if (right>465) right=465;
@@ -492,14 +544,9 @@ bool Eye::classify(Coverage &map) const {
       cell=1; // schwarz
       if (bottom+1<=minTop || y>=maxBottom) continue;
       if ((right>=p_.split)!=e) { cell=0; continue; }
-      bool inside=true, outside=true;
-      for (int row=y; row<=bottom; ++row) {
-        const Span &s=spans_[row][e];
-        if (right>=s.o0 && x<=s.o1) outside=false;
-        if (x<s.i0 || right>s.i1) inside=false;
-        if (!outside && !inside) break;
-      }
-      if (outside) continue;
+      const Span &r=ranges[j][e];
+      if(right<r.o0 || x>r.o1) continue;
+      bool inside=x>=r.i0 && right<=r.i1;
       cell=0;
       if (!inside || y<maxTop || bottom+1>minBottom) continue;
       float dy=y+(TILE-1)*.5f-ayf_, d2=dx*dx+dy*dy;

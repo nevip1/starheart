@@ -3,7 +3,7 @@
 #pragma once
 #include <stdint.h>
 #include "eye_config.h"
-#include "motions.h"
+#include "personality.h"
 
 enum class Mood : uint8_t { AWAKE, LOVE, SHAKE, DIZZY, MAD, SLEEPY, SLEEP };
 const char *moodName(Mood m);
@@ -16,6 +16,10 @@ public:
   explicit Eye(const EyeConfig &cfg);
 
   // Eingaben (Koordinaten im Augen-Bild, 0..465; Neigung -1..1)
+  Personality personality;
+  void respond(Cue cue);
+  void power(bool charging,bool low);
+  void pet(float strength) { petTarget_=strength; }
   void tap();                    // antippen -> verliebt
   void react(Motion motion);
   void cancelMotion() { motion_ = Motion::Count; nextAct_ = 6; }
@@ -62,6 +66,8 @@ public:
 
 private:
   void setMood(Mood m);
+  float petTarget_=0, petLevel_=0, tempo_=1, mirror_=1, protect_=0;
+  Pose startPose_;
   Motion motion_ = Motion::Count;
   float elapsed_ = 0, nextAct_ = 6, scale_ = 1;
   EyeConfig c_;

@@ -19,7 +19,7 @@ bool action(Action a); // true if menu should close
 bool dirty();
 bool gesture(int x,int y,int endX,int endY);
 void paintMenu();
-bool beginBoot();
+bool beginBoot(unsigned variant=0);
 bool builtInBoot();
 bool bootFrame(uint32_t elapsed, Rect &area);
 void endBoot();

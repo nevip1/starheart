@@ -26,7 +26,7 @@ Bewegen oder Berühren weckt es auf. Die Zs verschwinden sofort, die Augen öffn
 | `src/`, `include/` | Firmware (PlatformIO, Arduino) |
 | `include/eye_config.h` | Aussehen des Auges – kommt aus dem Simulator |
 | `include/board.h` | Pins, Einbau-Drehung, Motor an/aus |
-| `sim/index.html` | Augen-Simulator im Browser (gleiche Logik wie die Firmware) |
+| `sim/index.html` | Augen-Simulator im Browser (Basisversion mit zwölf Bewegungen) |
 | `tools/render_test.cpp` | rendert das Auge auf dem PC als Bilder (zum Prüfen ohne Board) |
 | `cad/v0.10/` | Gehäuse: CadQuery-Quellen, STL/STEP, 3MF für den Anycubic S1 |
 
@@ -54,14 +54,14 @@ Bewegen oder Berühren weckt es auf. Die Zs verschwinden sofort, die Augen öffn
 Die Einstellungen werden im internen Flash gespeichert, sobald das Menü verlassen wird. Keine SD-Karte notwendig.
 
 - Vom oberen Displayrand nach unten wischen oder 2 Sekunden halten und loslassen. Im Menü seitlich wischen oder die Pfeile antippen. Farben und Werte direkt antippen. DONE speichert und schließt.
-- EYES zeigt die gewählte Farbe sofort an. DISPLAY bietet Helligkeit und Schlafzeit, DEVICE Vibration. SD CARD prüft beim Öffnen die Karte und zeigt die Kapazität in MiB. RESCAN prüft erneut über ESP-IDF SDSPI. MOUNT FAILED bedeutet, dass die Karte nicht eingebunden werden konnte.
+- EYES zeigt die gewählte Farbe sofort an. DISPLAY bietet Helligkeit und Schlafzeit. SD CARD prüft beim Öffnen die Karte und zeigt die Kapazität in MiB. RESCAN prüft erneut über ESP-IDF SDSPI. MOUNT FAILED bedeutet, dass die Karte nicht eingebunden werden konnte.
 - BOOT-Taste: im laufenden Betrieb mindestens 650 ms halten und loslassen, um das Menü zu öffnen. Kurz drücken = weiter, halten = Wert ändern. Bei **DONE** halten = speichern und zurück. Beim Einschalten/Reset nicht gedrückt halten.
 - Serial Monitor: `m` öffnen/schließen, `n` weiter, `+` ändern.
-- Helligkeit: 25/45/65/85/100%; Schlaf-Timer: 15/45/120/300 Sekunden; Augenfarbe: Sapphire/Ice Blue/Violet/Jade/Cherry; Vibration an/aus; SD-Status.
+- Helligkeit: 25/45/65/85/100%; Schlaf-Timer: 15/45/120/300 Sekunden; Augenfarbe: Sapphire/Ice Blue/Violet/Jade/Cherry; SD-Status.
 
 **8 GB microSD:** FAT32 (MS-DOS FAT), Master Boot Record (MBR). Formatieren löscht vorhandene Daten. Die Karte bei ausgeschaltetem Gerät einsetzen. Die Firmware greift nur auf der SD-Seite auf die Karte zu. Die normalen Augen und Gesten bleiben live gerendert, auch ohne Karte.
 
-Die eingebaute Startanimation ist fest eingestellt. Eine vorhandene Datei `boot.raw` bleibt unverändert und wird ignoriert.
+Beim Start wählt die Firmware eine von vier nev:3-Varianten mit unterschiedlichen Flugbahnen. Eine vorhandene Datei `boot.raw` bleibt unverändert und wird ignoriert.
 
 ### Testbefehle im Serial Monitor
 
@@ -71,7 +71,15 @@ Alle 5 Sekunden zeigt die Konsole die Anzahl tatsächlich gezeichneter Bilder, Z
 
 ### Reaktionen
 
-Im Simulator unter „12 Reaktionen testen“ oder im Serial Monitor per Großbuchstabe ausprobieren.
+Die Firmware hat 46 Bewegungsabläufe. Der Browser-Simulator zeigt weiterhin die ursprünglichen zwölf. Die Großbuchstaben A bis L testen sie direkt, Gesten wählen situationsabhängig aus mehreren Abläufen.
+
+- Mindestens 260 ms horizontal mit einem Richtungswechsel streicheln. Die Augen folgen dem Finger und entspannen sich. Mehrfaches Tippen kann nerven, Streicheln beruhigt. Langes Halten unter zwei Sekunden löst eine ruhige Variante aus.
+- Vertrauen, Energie, Neugier und Gereiztheit verändern sich während einer Sitzung. Neustart setzt sie zurück. Die letzten drei Bewegungen werden bei der Auswahl nach Möglichkeit übersprungen. Automatische Blicke setzen den Schlaf-Timer nicht zurück.
+- Sanftes Schütteln braucht drei abwechselnde Impulse und eine kurze Pause. Zum Hochheben zuerst mindestens 1,3 Sekunden flach liegen lassen, dann aufrichten und kurz ruhig halten. Beim Zurücklegen ebenfalls kurz warten. Die Erkennung nutzt Lagewechsel und kann ein Anheben ohne Drehung übersehen. Beim Gehen werden anhaltende Bewegungen gefiltert.
+- Kopfüber etwa 0,7 Sekunden ruhig halten. Falls die Reaktion in der falschen Lage kommt, mit `i` die IMU-Achsen und `inverted` prüfen. Achsen hängen vom Einbau ab.
+- Serial Monitor: `p` Streicheln, `t` Tippen, `g` sanftes Schütteln, `u` kopfüber, `l` Hochheben, `i` Zustände. `c` Laden, `v` niedriger Akku, `x` Normalbetrieb simulieren die Stromversorgung. Automatische Meldungen erst nach Anbindung einer echten Lade- und Akkumessung über `Eye::power(charging,low)`. Keine Spannungen oder Ladestände werden geschätzt.
+- Die Vibrationsseite entfällt. Der gespeicherte Motorstatus bleibt erhalten. `MOTOR_ENABLED` ist weiterhin der Hardware-Schalter.
+
 
 | Taste | Animation | Auslöser |
 |---|---|---|

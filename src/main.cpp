@@ -12,6 +12,7 @@
 #include "eye_config.h"
 #include "eye.h"
 #include "jolts.h"
+#include "handling.h"
 #include "display.h"
 #include "inputs.h"
 #include "ui.h"
@@ -281,13 +282,16 @@ static void handleButton() {
   else if (hold) openMenu();
   else eye.poke();
 }
+static bool touching=false;
 static void handleTouch() {
   static bool down = false, dragged = false, wasAsleep = false, menuDown = false;
   static int16_t sx, sy, startY, endY, lastX;
   static uint32_t t0, lastTap;
-  static int travel;
+  static int travel,turns,anchor,dir;
   int16_t x, y;
   touch::State state = touch::read(x,y);
+  touching=state==touch::State::Down;
+  if(!touching||ui::menu())eye.pet(0);
   if (ui::menu()) {
     // Ignore a finger that was already touching the face when the menu opened.
     if (down) {
@@ -316,16 +320,22 @@ static void handleTouch() {
     int lx, ly; physToLog(x, y, lx, ly);
     if (!down) {
       down = true; dragged = false; sx = x; sy = y; t0 = millis();
-      startY = endY = ly; lastX = lx; travel = 0;
+      startY = endY = ly; lastX = anchor = lx; travel = turns = dir = 0;
       wasAsleep = eye.mood() == Mood::SLEEP;   // aus dem Schlaf: erst nur aufwachen
       eye.poke();
     }
     endY = ly; travel += abs(lx-lastX); lastX = lx;
+    if(abs(lx-anchor)>42) {
+      int side=lx>anchor?1:-1;
+      if(dir && side!=dir)++turns;
+      dir=side;anchor=lx;
+    }
     if (abs(x - sx) + abs(y - sy) > 16) dragged = true;
     if (dragged) {                           // Finger ziehen: Auge schaut hinterher
       float gx = (lx - 233) / 170.0f, gy = (ly - 233) / 170.0f, m = sqrtf(gx * gx + gy * gy);
       if (m > 1) { gx /= m; gy /= m; }
       if (eye.mood() == Mood::AWAKE) eye.cancelMotion();
+      if(turns && millis()-t0>240) eye.pet(turns>1?1.f:.65f);
       eye.setTilt(true, gx, gy);
       eye.poke();
     }
@@ -335,19 +345,20 @@ static void handleTouch() {
     if (wasAsleep) return;
     uint32_t now = millis(), held = now-t0;
     if ((!dragged && held >= 2000) || (startY<66 && endY-startY>105)) { lastTap=0; openMenu(); }
-    else if (!dragged && held >= 700) eye.react(Motion::Nuzzle);
+    else if (!dragged && held >= 700) eye.respond(Cue::Hold);
     else if (!dragged) {
-      if (lastTap && now-lastTap < 380) { eye.react(Motion::Excited); lastTap = 0; }
-      else { eye.tap(); lastTap = now; }
-    } else if (travel > 480) eye.react(Motion::Nuzzle);
-    else if (held < 650 && endY-startY > 155) eye.react(Motion::Sad);
-    else if (held < 650 && startY-endY > 155) eye.react(Motion::Wonder);
-    else if (held < 450 && travel > 195) eye.react(Motion::Shiver);
+      if (lastTap && now-lastTap < 380) { eye.respond(Cue::Double); lastTap = 0; }
+      else { eye.respond(Cue::Poke); lastTap = now; }
+    } else if (turns && travel>135 && held>260) eye.respond(Cue::Pet);
+    else if (held < 650 && endY-startY > 155) eye.respond(Cue::Down);
+    else if (held < 650 && startY-endY > 155) eye.respond(Cue::Up);
+    else if (held < 450 && travel > 195) eye.respond(Cue::Across);
   }
 }
 
 static float g_ax, g_ay, g_az;                // letzte Messung (für "i")
 static Jolts jolts;
+static Handling handling;
 static unsigned shakeCount = 0;
 static float maxJerk = 0;
 static void handleImu(float dt) {
@@ -355,8 +366,9 @@ static void handleImu(float dt) {
   static float fx, fy, fz, rx, ry, rz;      // fx = schnell geglättet, rx = Ruhelage (langsam)
   float ax, ay, az;
   static bool tilting = false;
-  if (!imu::read(ax, ay, az)) {
-    if (tilting) eye.setTilt(false,0,0);
+  if (touching || !imu::read(ax, ay, az)) {
+    handling=Handling{};
+    if (tilting && !touching) eye.setTilt(false,0,0);
     tilting = init = false;
     jolts = Jolts{};
     return;
@@ -380,7 +392,15 @@ static void handleImu(float dt) {
   rx += (fx - rx) * kr; ry += (fy - ry) * kr; rz += (fz - rz) * kr;
 
   uint32_t now = millis();
-  if (jerk > 0.15f) eye.poke();              // hochgehoben / bewegt: aufwachen
+  float vertical[]={fy,-fx,-fy,fx};
+  Cue detected=handling.update(dt,vertical[rot&3],fz,jerk,jx,jy);
+  if(detected!=Cue::Count)eye.respond(detected);
+  if(handling.wear>0 && eye.mood()!=Mood::SHAKE) {
+    jolts=Jolts{};eye.setTilt(false,0,0);tilting=false;return;
+  }
+  if(handling.inverted && eye.mood()==Mood::AWAKE) {
+    eye.setTilt(true,0,-1);tilting=true;
+  }
   if (jerk > maxJerk) maxJerk = jerk;
   unsigned n = jolts.update(now,jerk,eye.mood()==Mood::SHAKE,jx,jy,jz);
   if (n == 3) {
@@ -390,13 +410,14 @@ static void handleImu(float dt) {
   else if (eye.mood()==Mood::SHAKE && jerk>.74f)
     eye.driveShake((jerk-.74f)/2.26f);
   else if (n && eye.mood() == Mood::AWAKE)
-    eye.react(n == 1 ? Motion::Startle : Motion::Anxious);
+    eye.respond(Cue::Gentle);
   if (jolts.busy()) {
-    if (tilting) eye.setTilt(false,0,0);
+    if (tilting && !touching) eye.setTilt(false,0,0);
     tilting = false;
     return;
   }
 
+  if(handling.inverted)return;
   // Neigung gegenüber der Ruhelage -> Blick (kehrt nach ein paar Sekunden zur Mitte zurück)
   float vx = (fx - rx) / 0.35f, vy = (fy - ry) / 0.35f, lx, ly;
   switch (rot & 3) {                         // Sensor dreht mit dem Board mit
@@ -421,17 +442,27 @@ static void handleSerial() {
     else if (last == 'r' && c >= '0' && c <= '3') {
       rot = c - '0'; disp::fill(0); s_prevFull = {0, 0, -1, -1}; s_force = true;
       Serial.printf("Drehung = %d (in board.h als SCREEN_ROTATION eintragen)\n", rot);
-    } else if (c >= 'A' && c < 'A' + (int)Motion::Count) eye.react((Motion)(c-'A'));
+    } else if (c >= 'A' && c <= 'L') eye.react((Motion)(c-'A'));
     else if (c == 'b') {
       testing = true; testStart = millis(); testFrames = testSlow = 0;
       eye.react(Motion::Count);
     }
-    else if (c == 't') eye.tap();
+    else if (c == 't') eye.respond(Cue::Poke);
+    else if (c == 'p') eye.respond(Cue::Pet);
+    else if (c == 'g') eye.respond(Cue::Gentle);
+    else if (c == 'u') eye.respond(Cue::Flip);
+    else if (c == 'l') eye.respond(Cue::Lift);
+    else if (c == 'c') eye.power(true,false);
+    else if (c == 'v') eye.power(false,true);
+    else if (c == 'x') eye.power(false,false);
     else if (c == 's') eye.shake();
     else if (c == 'd') eye.dizzy();
     else if (c == 'z') eye.forceSleepy();
     else if (c == 'i') {
       sensors::report();
+      auto &p=eye.personality;
+      Serial.printf("trust %.2f energy %.2f curiosity %.2f irritation %.2f wear %.1f inverted %d\n",
+        p.trust,p.energy,p.curiosity,p.irritation,handling.wear,handling.inverted);
       Serial.printf("Shakes=%u | hits=%u | %s | peak=%.2f g\n",shakeCount,jolts.hits(),
                     jolts.blocked()?"busy":"ready",maxJerk);
       maxJerk=0;
@@ -474,7 +505,7 @@ void setup() {
   bool spr = eye.buildSprites();
   Serial.printf("Teile vorberechnet: %s (%lu ms)\n", spr ? "ok" : "FEHLER, langsamer Modus", millis() - tSpr);
   bool seamless=false;
-  if (ui::beginBoot()) {
+  if (ui::beginBoot(esp_random()%4)) {
     seamless=ui::builtInBoot();
     uint32_t t=millis(); Rect area;
     while (ui::bootFrame(millis()-t,area)) {
@@ -499,7 +530,7 @@ void loop() {
 
   uint32_t now = micros();
   float dt = (now - last) / 1e6f; last = now;
-  if (dt > 0.05f) dt = 0.05f;
+  if (dt > 0.08f) dt = 0.08f;
 
   handleSerial();
   handleButton();
@@ -515,6 +546,7 @@ void loop() {
   }
 
   if (ui::menu()) {
+    handling=Handling{}; jolts=Jolts{};
     screenOff=false; sleepSince=0; curBright=0;
     motor::update();
     if (ui::dirty() && bands[0]) {
@@ -546,7 +578,15 @@ void loop() {
     if (screenOff) { disp::sleep(false); screenOff = false; curBright = 0; s_force = true; nextFrame = now; }
   }
 
-  eye.update(dt);
+  // Accumulate short loop iterations. Keep easing stable even when the
+  // display is idle and the CPU polls much faster than the panel.
+  static float accumulated=0;
+  accumulated+=dt;
+  if(accumulated>=.004f || (int32_t)(now-nextFrame)>=0) {
+    while(accumulated>.016667f){eye.update(.016667f);accumulated-=.016667f;}
+    if(accumulated>0)eye.update(accumulated);
+    accumulated=0;
+  }
   if (eye.wantsBuzz() && ui::settings.vibration) motor::buzz(eye.mood() == Mood::DIZZY ? 220 : eye.mood() == Mood::SHAKE ? 80 : 70);
   motor::update();
 
