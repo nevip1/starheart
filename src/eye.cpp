@@ -130,8 +130,8 @@ void Eye::update(float dt) {
 
 void Eye::prepare() {
   Pre &p = p_;
-  p.ox = CX; p.oy = CX + 6; p.rx = (float)c_.eyeRadiusX; p.ry = (float)c_.eyeRadiusY; p.R = (float)c_.irisRadius;
-  p.ix = p.ox + gx_ * c_.gazeRange; p.iy = p.oy + gy_ * c_.gazeRange;
+  p.ox = CX; p.oy = CX - 7; p.rx = (float)c_.eyeRadiusX; p.ry = (float)c_.eyeRadiusY; p.R = (float)c_.irisRadius;
+  p.ix = p.ox + gx_ * c_.gazeRange; p.iy = p.oy + .09f*p.ry + gy_ * c_.gazeRange;
   p.pr = c_.pupilRadius * (st_ == Mood::SLEEPY ? 1.15f : 1.0f) * (1 - .2f * mad_);
   p.irx = 1.0f / p.rx; p.iry = 1.0f / p.ry;
   float m = 1.5f / fminf(p.rx, p.ry);
@@ -153,12 +153,13 @@ void Eye::prepare() {
   p.lineOn = lid_ > .92f; p.lineA = (lid_ - .92f) / .08f;
 
   from565(c_.colWhite, p.white); from565(c_.colIris, p.iris); from565(c_.colHeart, p.heartC);
-  for (int i = 0; i < 3; i++) p.irisL[i] = p.iris[i] + (255 - p.iris[i]) * .35f;
 }
 
 Rect Eye::contentRect() const {
   const Pre &p = p_;
-  Rect r = {(int16_t)(p.ox - p.rx - 8), (int16_t)(p.oy - p.ry - 8), (int16_t)(p.ox + p.rx + 8), (int16_t)(p.oy + p.ry + 8)};
+  float extent = fmaxf(p.rx,p.ry) + 3;
+  float width = p.rx + 6 + extent;
+  Rect r = {(int16_t)(CX-width), (int16_t)(p.oy-extent), (int16_t)(CX+width), (int16_t)(p.oy+extent)};
   for (auto &z : zs_) if (z.on) {
     float sz = z.s + z.t * 8, zx = z.x + z.t * 22 + sinf(z.t * 3) * 8, zy = z.y - z.t * 30;
     int16_t a = (int16_t)(zx - 4), b = (int16_t)(zy - sz * .55f - 4), c = (int16_t)(zx + sz * .55f + 4), d = (int16_t)(zy + 4);
@@ -176,15 +177,14 @@ Rect Eye::contentRect() const {
 
 uint16_t Eye::shade(int x, int y) const {
   const Pre &p = p_;
-  static const float DARK[3] = {4, 3, 18};
-  // 48 x 48 wie im Simulator, jeweils die Zellmitte abtasten
-  auto cell = [](int v) { return (((2*v+1)*24/466) + .5f) * (466.f/48); };
-  float px = cell(x), py = cell(y);
+  // Jede Displayhälfte hat ihr eigenes Auge. Die Pupillen schauen leicht nach innen.
+  float side = x < 233 ? -1.f : 1.f;
+  float px = x + .5f - side*(p.rx+6), py = y + .5f;
   float col[3] = {0, 0, 0};
-
-  // --- Augapfel (Ellipse) ---
   float dx = px - p.ox, dy = py - p.oy;
-  float ex = dx * p.irx, ey = dy * p.iry, e2 = ex * ex + ey * ey;
+  float ex = (.9553365f*dx + side*.2955202f*dy) * p.irx;
+  float ey = (.9553365f*dy - side*.2955202f*dx) * p.iry;
+  float e2 = ex*ex + ey*ey;
   float eyeCov;
   if (e2 >= p.eOut2) eyeCov = 0;
   else if (e2 <= p.eIn2) eyeCov = 1;
@@ -195,45 +195,32 @@ uint16_t Eye::shade(int x, int y) const {
   }
 
   if (eyeCov > 0) {
-    for (int i=0; i<3; ++i) col[i] = p.white[i];
-    float idx = px - p.ix, idy = py - p.iy, d2 = idx * idx + idy * idy;
-    if (d2 < (p.R + 1) * (p.R + 1)) {
+    for (int i=0; i<3; ++i) col[i] = p.iris[i];
+    float idx = px - p.ix + side*.29f*p.rx, idy = py - p.iy;
+    float d2 = idx*idx + idy*idy;
+    float bound = p.heartOn ? 2*p.hk : fmaxf(p.R+7,p.pr+1);
+    if (d2 < bound*bound) {
       float d = sqrtf(d2);
-      // Gestufte Farbbänder folgen der Blickrichtung.
-      static const float rose[3] = {255,135,188}, gold[3] = {255,218,101};
-      float band = idy + .24f*idx;
-      const float *tone = band > .68f*p.R ? gold :
-                          band > .17f*p.R ? rose :
-                          band > -.12f*p.R ? p.irisL : p.iris;
-      mix3(col, tone, clamp01(p.R - d + .5f));
       // Spirale (schwindelig)
       if (p.spiralOn && d < .85f * p.R + 7) {
         float a = atan2f(idy, idx) - p.spin;
         a = fmodf(a, 2 * PI_F); if (a < 0) a += 2 * PI_F;
         float kr = .85f * p.R / (6 * PI_F), best = 1e9f;
         for (int n = 0; n < 3; n++) { float rn = kr * (a + 2 * PI_F * n); float dd = fabsf(d - rn); if (dd < best) best = dd; }
-        mix3(col, DARK, clamp01(.5f - (best - 6.f)) * p.spiralA);
+        mix3(col, p.white, clamp01(.5f - (best - 3.5f)) * p.spiralA);
       }
       // Pupille
-      if (p.pupilA > 0 && heart_ < .999f) mix3(col, DARK, clamp01(p.pr * (1 - heart_) - d + .5f) * p.pupilA);
+      if (p.pupilA > 0 && heart_ < .999f) mix3(col, p.white, clamp01(p.pr * (1 - heart_) - d + .5f) * p.pupilA);
       // Herz
       if (p.heartOn) {
-        float sd = sdHeart((px - p.hcx) / p.hk, (p.htipY - py) / p.hk) * p.hk;
+        float sd = sdHeart(idx / p.hk, (p.htipY - py) / p.hk) * p.hk;
         mix3(col, p.heartC, clamp01(.5f - sd) * p.heartA);
       }
-      // Lichtpunkte
-      static const float W[3] = {255, 255, 255};
-      auto shine = [&](float u, float v, float r) {
-        float a = idx-u*p.R, b = idy-v*p.R;
-        if (a*a+b*b < r*r*p.R*p.R) mix3(col, W, p.pupilA);
-      };
-      shine(.41f, -.43f, .26f);
-      shine(-.32f, .29f, .11f);
     }
     // Oberlid (bei "sauer" mit Knick in der Mitte)
     float t = px * (1.0f / 466.0f), bez = 2 * t * (1 - t);
     float yl = p.lidY0 + bez * (p.lidYc - p.lidY0);
-    if (p.madDip > 0) { float f = 1 - fabsf(dx) / p.rx; if (f > 0) yl += p.madDip * f; }
+    if (p.madDip > 0) { float f = (.5f - .5f*side*dx/p.rx); if (f > 0) yl += p.madDip * f; }
     float lc = clamp01(yl - py + .5f);
     // Unterlid (glückliches Lächeln)
     if (p.lowOn) { float yb = p.lowY0 + bez * (p.lowYc - p.lowY0); lc = fmaxf(lc, clamp01(py - yb + .5f)); }
@@ -253,9 +240,10 @@ uint16_t Eye::shade(int x, int y) const {
       float ex2 = tt < 0 ? x0 : x1, ey2 = p.oy + 12;
       dist = sqrtf((px - ex2) * (px - ex2) + (py - ey2) * (py - ey2));
     }
-    mix3(col, p.white, clamp01(7.5f - dist) * p.lineA);
+    mix3(col, p.iris, clamp01(5.5f - dist) * p.lineA);
   }
 
+  px = x + .5f;
   // --- Zs beim Schlafen ---
   for (auto &z : zs_) if (z.on) {
     float sz = z.s + z.t * 8, zx = z.x + z.t * 22 + sinf(z.t * 3) * 8, zy = z.y - z.t * 30;
