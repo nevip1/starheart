@@ -149,7 +149,12 @@ void Eye::update(float dt) {
 
   // Blick
   bool awakeish = st_ == Mood::AWAKE || st_ == Mood::LOVE;
-  if (tiltOn_ && st_ != Mood::SLEEP && st_ != Mood::MAD) { tx_ = tiltX_; ty_ = tiltY_; }
+  if (st_ == Mood::DIZZY) {
+    // Sanft auslaufende Kreisbewegung, unabhängig vom zitternden Sensor.
+    float strength = clamp01(1 - stT_ / 2.8f);
+    tx_ = strength * cosf(spin_);
+    ty_ = .9f * strength * sinf(spin_);
+  } else if (tiltOn_ && st_ != Mood::SLEEP && st_ != Mood::MAD) { tx_ = tiltX_; ty_ = tiltY_; }
   else if (awakeish) {
     sacT_ -= dt;
     if (sacT_ <= 0) {
@@ -160,7 +165,7 @@ void Eye::update(float dt) {
   } else if (st_ == Mood::MAD) { tx_ = madSide_ * .75f; ty_ = .1f; }   // schaut beleidigt weg
   else if (st_ == Mood::SLEEPY) { tx_ = 0; ty_ = .35f; }
   else { tx_ = 0; ty_ = 0; }
-  float k = tiltOn_ ? 12 : 10;
+  float k = st_ == Mood::DIZZY ? 21 : (tiltOn_ ? 12 : 10);
   gx_ = easeSnap(gx_, tx_, k, dt); gy_ = easeSnap(gy_, ty_, k, dt);
 
   // Blinzeln
@@ -176,7 +181,11 @@ void Eye::update(float dt) {
   lid_ = fmaxf(easeSnap(lid_, lidT, st_ == Mood::SLEEP ? 2.2f : 9, dt), blink);
   low_ = easeSnap(low_, st_ == Mood::LOVE ? .38f : 0, 10, dt);
   heart_ = easeSnap(heart_, st_ == Mood::LOVE ? 1 : 0, 12, dt);
-  dz_ = easeSnap(dz_, st_ == Mood::DIZZY ? 1 : 0, 8, dt); spin_ += dt * (4 + 6 * dz_);
+  dz_ = easeSnap(dz_, st_ == Mood::DIZZY ? 1 : 0, 8, dt);
+  if (st_ == Mood::DIZZY || dz_ > .05f) {
+    float coast = st_ == Mood::DIZZY ? clamp01(1 - stT_ / 2.8f) : 0;
+    spin_ = fmodf(spin_ + dt * (2 + 13 * coast * coast), 2 * PI_F);
+  }
   mad_ = easeSnap(mad_, st_ == Mood::MAD ? 1 : 0, 10, dt);
   dim_ = ease(dim_, st_ == Mood::SLEEP ? .25f : 1, 1.5f, dt);
 
@@ -239,7 +248,7 @@ void Eye::prepare() {
   curSpiral_ = nullptr; curHeart_ = nullptr;
   if (sprites_ && p.spiralOn) {
     float a = fmodf(p.spin, 2 * PI_F); if (a < 0) a += 2 * PI_F;
-    int k = (int)(a / (2 * PI_F) * SPIRAL_STEPS + .5f) % SPIRAL_STEPS;
+    int k = (int)(a * (2 * SPIRAL_STEPS / PI_F) + .5f) % SPIRAL_STEPS;
     curSpiral_ = &spiral_[k];
   }
   if (sprites_ && p.heartOn) {
@@ -256,7 +265,7 @@ float Eye::heartScale() const {
 }
 
 // ---------------- vorberechnete Teile ----------------
-// Spirale (schwindelig) in 32 Drehstufen und Herz (verliebt) in 20 Größen,
+// Spirale (schwindelig) in 32 Schritten pro Vierteldrehung und Herz (verliebt) in 20 Größen,
 // jeweils als Deckkraft-Maske um die Irismitte. Kostet beim Start ~1 s und ~1 MB PSRAM.
 bool Eye::buildSprites() {
   const float R = (float)c_.irisRadius, pr0 = (float)c_.pupilRadius;
@@ -267,7 +276,7 @@ bool Eye::buildSprites() {
   for (int k = 0; k < SPIRAL_STEPS; k++) {
     uint8_t *a = bigAlloc(W * W);
     if (!a) return false;
-    float spin = 2 * PI_F * k / SPIRAL_STEPS;
+    float spin = .5f * PI_F * k / SPIRAL_STEPS;
     for (int dy = -M; dy <= M; dy++)
       for (int dx = -M; dx <= M; dx++) {
         float d = sqrtf((float)(dx * dx + dy * dy)), v = 0;
@@ -389,12 +398,16 @@ void Eye::renderRow(int y, int x0, int x1, uint16_t *out, int step) const {
   const float fy = y - ayf_, fy2 = fy * fy;
   const int dy = y - ay_;
   const int ybase = (y & 3) * 4;
+  // Eine Vierteldrehung speichern, den Rest durch Achsentausch lesen.
+  const int turn = curSpiral_ ? ((int)(spin_ * (2 * SPIRAL_STEPS / PI_F) + .5f) / SPIRAL_STEPS) & 3 : 0;
+  const bool flat = pupilFlat && lid_ == 0 && !p.lowOn && p.madDip == 0;
+  const bool solidSpin = curSpiral_ && p.spiralA == 1 && !curHeart_;
   for (int x = x0; x <= x1; x++, out += step) {
     const int e = x >= 233;
     const Span &sp = spans_[y][e];
     if (x < sp.o0 || x > sp.o1) { *out = 0; continue; }
     // Bei offenen Augen nur die weichen Ränder einzeln mischen.
-    if (pupilFlat && lid_ == 0 && !p.lowOn && p.madDip == 0 &&
+    if (flat &&
         x >= sp.i0 && x <= sp.i1) {
       float fx = x - af_[e], d2 = fx * fx + fy2;
       if (d2 >= prOut2) { *out = irisD_[ybase + (x & 3)]; continue; }
@@ -428,11 +441,19 @@ void Eye::renderRow(int y, int x0, int x1, uint16_t *out, int step) const {
       if (d2 < prOut2) pc = d2 <= prIn2 ? 1.f : clamp01(prr_ - sqrtf(d2) + .5f);
     }
     const int dx = x - ax_[e];
-    uint8_t sa = curSpiral_ ? maskAt(curSpiral_, dx, dy) : 0;
+    uint8_t sa = 0;
+    if (curSpiral_) {
+      switch (turn) {
+        case 0: sa = maskAt(curSpiral_, dx, dy); break;
+        case 1: sa = maskAt(curSpiral_, dy, -dx); break;
+        case 2: sa = maskAt(curSpiral_, -dx, -dy); break;
+        default: sa = maskAt(curSpiral_, -dy, dx); break;
+      }
+    }
     uint8_t ha = curHeart_ ? maskAt(curHeart_, dx, dy) : 0;
     if (lc == 0 && eyeCov == 1) {
       if (pc == 0 && !sa && !ha) { *out = irisD_[ybase + (x & 3)]; continue; }
-      if (pc == 1 && pupilFlat)  { *out = pupilD_[ybase + (x & 3)]; continue; }
+      if ((pc == 1 && pupilFlat) || (solidSpin && sa == 255))  { *out = pupilD_[ybase + (x & 3)]; continue; }
     }
     float col[3] = {p.iris[0], p.iris[1], p.iris[2]};
     if (sa) mix3(col, p.white, sa * (1 / 255.f) * p.spiralA);
