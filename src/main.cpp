@@ -135,6 +135,8 @@ static Rect unite(const Rect &a, const Rect &b) {
 // muss, hängt von der Drehung ab (Startpunkt + Schrittweite pro Pixel).
 static Rect s_phys, s_log;                    // aktueller Auftrag: Display- und Augen-Rechteck
 static uint32_t s_bandTime;
+static volatile int s_workEnd;                // letzte Zeile des Arbeiter-Kerns (Augen-Koordinaten)
+static float s_rowW = 1.f, s_rowM = 1.f;      // gleitende µs pro Zeile: Kern 0 / Kern 1
 static SemaphoreHandle_t s_go, s_done;
 
 static Rect toLog(const Rect &r) {
@@ -166,7 +168,7 @@ static void workerTask(void *) {
   for (;;) {
     xSemaphoreTake(s_go, portMAX_DELAY);
     uint32_t start = micros();
-    renderRows(s_log.y0, s_log.y1);
+    renderRows(s_log.y0, s_workEnd);
     s_bandTime = micros() - start;
     xSemaphoreGive(s_done);
   }
@@ -189,15 +191,34 @@ static void drawRect(const Rect &logical) {
     s_pixels += w * pendingH;
   };
   int index = 0;
+  float lastSend = 0.f;
   for (int y = area.y0; y <= area.y1; y += rows) {
     int h = min(rows, area.y1 - y + 1);
     s_phys = {area.x0, (int16_t)y, area.x1, (int16_t)(y+h-1)};
     s_log = toLog(s_phys);
     fb = bands[index];
     if (parallel) {
+      // Beide Kerne zeichnen am selben Streifen: Kern 0 die oberen Zeilen,
+      // Kern 1 nach dem Senden die unteren. Der Anteil folgt den gemessenen
+      // Zeilenzeiten, damit beide gleichzeitig fertig werden.
+      const int n = s_log.y1 - s_log.y0 + 1;
+      float km = ((float)n * s_rowW - lastSend) / (s_rowW + s_rowM);
+      if (km < 0.f) km = 0.f;
+      if (km > (float)n) km = (float)n;
+      const int mainRows = (int)(km + .5f);
+      const int workRows = n - mainRows;
+      s_workEnd = s_log.y0 + workRows - 1;
       xSemaphoreGive(s_go);
+      uint32_t t0 = micros();
       send();
+      lastSend = (float)(micros() - t0);
+      uint32_t t1 = micros();
+      if (mainRows > 0) renderRows(s_workEnd + 1, s_log.y1);
+      const uint32_t mainTime = micros() - t1;
       xSemaphoreTake(s_done, portMAX_DELAY);
+      if (mainRows > 0) s_rowM += ((float)mainTime / mainRows - s_rowM) * .25f;
+      if (workRows > 0) s_rowW += ((float)s_bandTime / workRows - s_rowW) * .25f;
+      s_bandTime += mainTime;
       index ^= 1;
     } else {
       send();

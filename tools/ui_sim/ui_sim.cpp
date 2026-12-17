@@ -66,6 +66,14 @@ int main(int argc,char** argv){
   fresh();tap(280,230);paint("power");
   fresh();tap(230,150);paint("online");
   fresh();tap(100,230);paint("clips2");
+  // Wi-Fi setup (QR, second QR, manual) and account pairing (QR, big code).
+  {auto keep=cloud::scr;
+   fresh();tap(230,150);
+   cloud::scr.portal=true;snprintf(cloud::scr.title,26,"STARHEART1A2B");snprintf(cloud::scr.line,26,"0123456789AB");snprintf(cloud::scr.detail,48,"192.168.4.1");
+   paint("setup1");tap(160,150);paint("setup2");tap(50,300);paint("setup3");
+   cloud::scr=keep;cloud::scr.pairing=true;snprintf(cloud::scr.title,26,"K7M 4QX");snprintf(cloud::scr.detail,48,"https://star.nevip.dev/?link=K7M4QX");
+   paint("pair1");tap(60,300);paint("pair2");
+   cloud::scr=keep;}
   fresh();ui::action(ui::Action::Select);   // from the hub: opens the first page
   unsigned seen=0;
   for(int i=0;i<30;i++){ui::action(ui::Action::Next);ui::paintMenu();seen++;}

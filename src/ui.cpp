@@ -525,53 +525,66 @@ static void paintHub(){
   }
   pill(60,262,200,50,Blue);textAt(160,287,"DONE",0,3);
 }
+// Shared look of the secondary screens: tinted pill buttons and a quiet BACK.
+static void button(int x,int y,int w,int h,const char *text,uint16_t tone,bool solid,int scale=2){
+  pill(x,y,w,h,solid?tone:mix(0,tone,46));
+  textAt(x+w/2,y+h/2,text,solid?0:tone,scale);
+}
+static void backButton(int y,int h,const char *text,int x=70,int w=180){
+  pill(x,y,w,h,Card);textAt(x+w/2,y+h/2,text,Ink);
+}
+static void qrBox(const char *payload,const char *fallback){
+  SetupQR qr;
+  // Six pixels per module, full four-module white border on each side.
+  rect(49,27,222,222,0xffff);
+  if(qr.encode(payload)){
+    for(int y=0;y<29;y++)for(int x=0;x<29;x++)
+      if(qr.pixels[y][x])rect(73+6*x,51+6*y,6,6,0);
+  }else textAt(160,150,fallback,0);
+}
 static void paintSetup(const cloud::Screen& s){
+  const uint16_t tone=accents[3];
   if(setupPage==2){
-    textAt(160,28,"MANUAL SETUP",Ink,3);
-    textAt(160,79,"NETWORK",Quiet);
-    textAt(160,106,s.title,Ink,3);
-    textAt(160,148,"PASSWORD",Quiet);
-    textAt(160,177,s.line,0x67FF,3);
-    textAt(160,219,"OPEN IN BROWSER",Quiet);
-    textAt(160,246,s.detail,Ink,3);
+    textAt(160,22,"MANUAL SETUP",Ink,3);
+    const char *names[]={"NETWORK","PASSWORD","OPEN IN BROWSER"};
+    const char *values[]={s.title,s.line,s.detail};
+    for(int i=0;i<3;i++){
+      int y=52+i*72;
+      card(8,y,304,64,mix(0,tone,36));
+      textLeft(22,y+16,names[i],mix(Quiet,tone,150));
+      textLeft(22,y+42,values[i],i==1?tone:Ink,i==2?2:3);
+    }
   }else{
-    textAt(160,13,setupPage?"2  OPEN SETUP":"1  JOIN WIFI",0x67FF);
+    // Step dots: 1 join Wi-Fi, 2 open setup.
+    for(int i=0;i<2;i++)disc(145+i*30,13,i==setupPage?6:4,i==setupPage?tone:0x31A6);
     char payload[80];
     if(setupPage)snprintf(payload,sizeof payload,"http://%s/",s.detail);
     else snprintf(payload,sizeof payload,"WIFI:T:WPA;S:%s;P:%s;;",s.title,s.line);
-    SetupQR qr;
-    if(qr.encode(payload)){
-      // Six pixels per module, full four-module white border on each side.
-      rect(49,27,222,222,0xffff);
-      for(int y=0;y<29;y++)for(int x=0;x<29;x++)
-        if(qr.pixels[y][x])rect(73+6*x,51+6*y,6,6,0);
-    }else textAt(160,150,"TAP MANUAL",Ink);
+    qrBox(payload,"TAP MANUAL");
     textAt(160,262,setupPage?s.detail:s.title,Ink);
   }
-  pill(0,276,104,44,0x1930);textAt(52,298,setupPage==2?"QR":"MANUAL",Ink);
-  pill(108,276,100,44,Blue);textAt(158,298,setupPage?"WIFI":"NEXT",0);
-  pill(212,276,108,44,0x1930);textAt(266,298,"CANCEL",Ink);
+  button(0,276,104,44,setupPage==2?"QR":"MANUAL",accents[1],false);
+  button(108,276,100,44,setupPage?"WIFI":"NEXT",tone,true);
+  button(212,276,108,44,"CANCEL",accents[7],false);
 }
 static void paintPairing(const cloud::Screen& s){
+  const uint16_t tone=accents[2];
   if(pairPage){
-    textAt(160,28,"LINK YOUR STAR",Ink,3);
-    textAt(160,78,"SIGN IN AT",Quiet);
-    textAt(160,104,"STAR.NEVIP.DEV",0x67FF,3);
-    textAt(160,146,"TAP LINK A STAR",Quiet);
-    textAt(160,174,"ENTER THIS CODE",Quiet);
-    textAt(160,226,s.title,Ink,5);
+    textAt(160,22,"LINK YOUR STAR",Ink,3);
+    card(8,52,304,92,mix(0,tone,36));
+    textLeft(22,68,"1  SIGN IN AT",mix(Quiet,tone,150));
+    textAt(160,98,"STAR.NEVIP.DEV",tone,3);
+    textAt(160,126,"2  TAP LINK A STAR",Ink);
+    card(8,154,304,104,mix(0,tone,60));
+    textLeft(22,170,"3  ENTER THIS CODE",mix(Quiet,tone,150));
+    textAt(160,216,s.title,Ink,5);
   }else{
-    textAt(160,13,"3  SCAN OR ENTER CODE",0x67FF);
-    SetupQR qr;
-    if(qr.encode(s.detail)){
-      rect(49,27,222,222,0xffff);
-      for(int y=0;y<29;y++)for(int x=0;x<29;x++)
-        if(qr.pixels[y][x])rect(73+6*x,51+6*y,6,6,0);
-    }
+    for(int i=0;i<2;i++)disc(145+i*30,13,i==1?6:4,i==1?tone:0x31A6);
+    qrBox(s.detail,"ENTER CODE");
     textAt(160,262,s.title,Ink,3);
   }
-  pill(0,276,208,44,0x1930);textAt(104,298,pairPage?"SHOW QR":"BIG CODE",Ink);
-  pill(212,276,108,44,0x1930);textAt(266,298,"CANCEL",Ink);
+  button(0,276,208,44,pairPage?"SHOW QR":"BIG CODE",accents[1],false);
+  button(212,276,108,44,"CANCEL",accents[7],false);
 }
 static void paintCloud(){
   auto next=cloud::screen();
@@ -581,55 +594,68 @@ static void paintCloud(){
   if(displayed.portal){paintSetup(displayed);return;}
   if(displayed.pairing){paintPairing(displayed);return;}
   const auto& s=displayed;
-  textAt(160,25,removing?"FORGET WIFI":s.title,Ink,3);
-  textAt(160,73,removing?"REMOVE LOCAL LINK":s.line,0x67FF);
+  const uint16_t tone=removing?accents[7]:accents[3];
   const bool menuRows=s.linked&&!removing&&!s.confirm&&!s.busy;
-  if(removing)textAt(160,127,"AND WIFI PASSWORD",Quiet);
-  else textAt(160,menuRows?105:128,s.detail,Ink);
+  const bool online=s.linked&&!removing&&!strcmp(s.title,"ONLINE");
+  card(8,6,304,menuRows?112:116,mix(0,tone,36));
+  disc(36,34,12,online?Green:s.busy?accents[0]:mix(0,tone,120));
+  textLeft(58,34,removing?"FORGET WIFI":s.title,Ink,3);
+  textAt(160,72,removing?"REMOVE LOCAL LINK":s.line,tone);
+  textAt(160,menuRows?98:96,removing?"AND WIFI PASSWORD":s.detail,menuRows?mix(Quiet,tone,150):Ink);
   if(s.busy)return;
   if(menuRows){
     if(s.update){
       char label[22];snprintf(label,sizeof label,"INSTALL %d",s.update);
-      pill(10,128,144,60,0x57CD);textAt(82,158,"SYNC",0);
-      pill(166,128,144,60,0x57CD);textAt(238,158,label,0);
-    }else{pill(10,128,300,60,0x57CD);textAt(160,158,"SYNC NOW",0,3);}
-    pill(10,196,144,56,Blue);textAt(82,224,"SET UP",0);
-    pill(166,196,144,56,0x1930);textAt(238,224,"FORGET",0xFAF0);
+      button(10,128,144,60,"SYNC",Green,true);
+      button(166,128,144,60,label,accents[0],true);
+    }else button(10,128,300,60,"SYNC NOW",Green,true,3);
+    button(10,196,144,56,"SET UP",tone,true);
+    button(166,196,144,56,"FORGET",accents[7],false);
   }else if(removing||s.confirm||!s.linked){
-    pill(35,186,250,60,removing?0xFAF0:Blue);
-    textAt(160,216,removing?"FORGET":s.confirm?"CONFIRM":"SET UP",0,3);
+    button(35,186,250,60,removing?"FORGET":s.confirm?"CONFIRM":"SET UP",removing?accents[7]:tone,true,3);
   }
-  pill(70,262,180,54,0x1949);
-  textAt(160,289,(removing||s.portal||s.confirm)?"CANCEL":"BACK",Ink);
+  backButton(262,54,(removing||s.portal||s.confirm)?"CANCEL":"BACK");
 }
 static void paintUtility(){
   bool off=view==View::Power;
   if(view==View::Live){
     textAt(160,19,"LIVE MOTION",Ink,3);
-    textAt(80,52,motionOK?"IMU OK":"IMU LOST",motionOK?0x57CD:0xFAF0);
-    textAt(235,52,touchOK?"TOUCH OK":"TOUCH LOST",touchOK?0x57CD:0xFAF0);
+    const bool oks[]={motionOK,touchOK};
+    const char *names[]={"IMU","TOUCH"};
+    for(int i=0;i<2;i++){
+      const uint16_t c=oks[i]?Green:accents[7];
+      pill(8+i*158,40,146,26,mix(0,c,46));
+      disc(26+i*158,53,6,c);
+      char t[14];snprintf(t,sizeof t,"%s %s",names[i],oks[i]?"OK":"LOST");
+      textLeft(40+i*158,53,t,c);
+    }
+    const uint16_t tones[]={0x54BF,Green,0xFCF4};
     for(int k=0;k<3;k++){
-      int y=88+k*44;
-      textAt(19,y,k==0?"X":k==1?"Y":"Z",Ink);
-      pill(44,y-6,176,12,0x1949);
-      rect(131,y-11,2,22,Quiet);
+      int y=98+k*44;
+      card(8,y-19,304,38,Card);
+      disc(30,y,11,mix(0,tones[k],70));
+      textAt(30,y,k==0?"X":k==1?"Y":"Z",tones[k]);
+      pill(52,y-5,168,10,CardHi);
+      rect(135,y-9,2,18,Quiet);
       if(!motionOK)continue;
-      int n=int(fmaxf(-82,fminf(82,axis[k]*70)));
-      disc(132+n,y,8,k==0?Blue:k==1?0x57CD:0xFCF4);
-      char v[14];snprintf(v,sizeof v,"%d",int(fabsf(axis[k])*1000));
-      textAt(270,y,v,Ink);if(axis[k]<0)rect(229,y-1,8,2,Ink);
+      int n=int(fmaxf(-78,fminf(78,axis[k]*70)));
+      disc(136+n,y,8,tones[k]);
+      char v[14];snprintf(v,sizeof v,"%s%d",axis[k]<0?"-":"",int(fabsf(axis[k])*1000));
+      textRight(300,y,v,Ink);
     }
     char info[30];snprintf(info,sizeof info,"MG   SPIN %d DPS",int(fabsf(spin)));
-    textAt(160,228,motionOK?info:"WAITING FOR IMU",Blue);
+    textAt(160,236,motionOK?info:"WAITING FOR IMU",motionOK?mix(Quiet,Blue,150):accents[7]);
   }else{
-    glyph(off?8:7,160,29,off?0xFAF0:Blue,0);
-    textAt(160,81,off?"DEEP SLEEP":"POCKET",Ink,3);
-    textAt(160,122,off?"BOOT TO WAKE":"SWIPE UP TWICE",Quiet);
-    textAt(160,149,off?"OR CYCLE POWER":"OR HOLD BOOT",Ink);
-    pill(35,181,250,62,off?0xFAF0:Blue);
-    textAt(160,212,off?"POWER OFF":"LOCK",0,3);
+    const uint16_t tone=off?accents[7]:accents[6];
+    disc(160,50,36,mix(0,tone,60));
+    glyph(off?8:7,160,50,tone,mix(0,tone,60));
+    textAt(160,108,off?"DEEP SLEEP":"POCKET",Ink,3);
+    card(8,128,304,46,mix(0,tone,36));
+    textAt(160,143,off?"BOOT TO WAKE":"SWIPE UP TWICE",mix(Quiet,tone,150));
+    textAt(160,162,off?"OR CYCLE POWER":"OR HOLD BOOT",Ink);
+    button(35,181,250,62,off?"POWER OFF":"LOCK",tone,true,3);
   }
-  pill(70,262,180,54,0x1949);textAt(160,289,"BACK",Ink);
+  backButton(262,54,"BACK");
 }
 void paintMenu() {
   clear();redraw=false;
