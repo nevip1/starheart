@@ -206,7 +206,7 @@ static void drawRect(const Rect &logical) {
     s_phys = {area.x0, (int16_t)y, area.x1, (int16_t)(y+h-1)};
     s_log = toLog(s_phys);
     fb = bands[index];
-    if (parallel) {
+    if (parallel && w*h>=512) {
       // Beide Kerne zeichnen am selben Streifen: Kern 0 die oberen Zeilen,
       // Kern 1 nach dem Senden die unteren. Der Anteil folgt den gemessenen
       // Zeilenzeiten, damit beide gleichzeitig fertig werden.
@@ -268,7 +268,15 @@ static void drawChanges(const Eye::Coverage &a, const Eye::Coverage &b) {
 }
 static bool drawFrame() {
   uint32_t kShape = eye.shapeKey(), kOv = eye.overlayKey(), kZ = eye.zKey();
-  if (!s_force && kShape == s_kShape && kOv == s_kOv && kZ == s_kZ) return false;
+  if (!s_force && kShape == s_kShape && kOv == s_kOv) {
+    if(kZ==s_kZ)return false;
+    // Moving Zs leave the prepared eye geometry and closed lids unchanged.
+    eye.prepareZ();
+    Rect z=eye.zRect();
+    drawRect(unite(z,s_prevZ));
+    s_prevFull=unite(s_prevFull,z);s_prevZ=z;s_kZ=kZ;
+    return true;
+  }
   eye.prepare();
   Rect ov[2] = {eye.overlayRect(0), eye.overlayRect(1)}, z = eye.zRect();
   bool drew = false;
@@ -783,9 +791,16 @@ void loop() {
   float dt = (now - last) / 1e6f; last = now;
   if (dt > 0.08f) dt = 0.08f;
 
-  if(cloud::tick(int(eye.mood()),eye.memory.bond,eye.personality.energy,eye.personality.curiosity,
+  // The network task samples at 10 Hz. Avoid two cross-core queue
+  // operations per spin while still publishing pocket transitions at once.
+  static uint32_t cloudAt=0;
+  static bool wasPocket=false;
+  if(pocket!=wasPocket||millis()-cloudAt>=50){
+    wasPocket=pocket;cloudAt=millis();
+    if(cloud::tick(int(eye.mood()),eye.memory.bond,eye.personality.energy,eye.personality.curiosity,
                  CFG.colIris,CFG.colWhite,pocket)){
-    ui::apply(CFG);eye.configure(CFG);s_force=true;
+      ui::apply(CFG);eye.configure(CFG);s_force=true;
+    }
   }
   if(pocket){
     handleButton();motor::update();
@@ -913,7 +928,7 @@ void loop() {
   now = micros();
   static float cost=15000;
   uint32_t budget=cost<16500?16667:cost<21600?22222:cost<32000?33333:40000;
-  uint32_t frameUs=(eye.dreaming()||eye.peeking())?33333:eye.mood()==Mood::SLEEP&&millis()-sleepSince>1500?100000:
+  uint32_t frameUs=(eye.dreaming()||eye.peeking())?budget:eye.mood()==Mood::SLEEP&&millis()-sleepSince>1500?50000:
     eye.settled()&&!testing?33333:budget;
   if (bands[0] && (int32_t)(now - nextFrame) >= 0) {
     nextFrame=now+frameUs;
@@ -930,9 +945,9 @@ void loop() {
   if (millis() - statT > 5000) {
     if (statT) {
       float n = frames ? frames : 1;
-      Serial.printf("%.1f Bilder/s | zeichnen %.1f ms, senden %.1f ms, %u Pixel pro Bild | %s\n",
+      Serial.printf("%.1f Bilder/s | CPU beide Kerne %.1f ms, senden %.1f ms, %u Pixel pro Bild | Ziel %u Hz | %s\n",
                     frames * 1000.f / (millis() - statT), s_tRender / n / 1000.0f, s_tPush / n / 1000.0f,
-                    (unsigned)(s_pixels / n), moodName(eye.mood()));
+                    (unsigned)(s_pixels / n), (unsigned)((1000000+frameUs/2)/frameUs), moodName(eye.mood()));
     }
     if (frames) Serial.printf("Bild gesamt %.1f ms | max %.1f ms | ueber Budget %u/%u (Zeichnen und Senden ueberlappen)\n",
       drawUs / (1000.f * frames), peakUs / 1000.f, (unsigned)overBudget, (unsigned)frames);

@@ -14,7 +14,9 @@ int main(){ EyeConfig cfg; Eye e(cfg); e.buildSprites();
  for(int f=0; f<900; f++){
    if(f==100||f==400) e.tap(); if(f==200) e.shake(); if(f==500) e.forceSleepy(); if(f==850) e.poke();
    if(f>=300&&f<340) e.setTilt(true,.7f,.3f); if(f==340) e.setTilt(false,0,0);
-   e.update(1/30.f); e.prepare();
+   e.update(1/30.f);
+   if(!force && e.shapeKey()==kS && e.overlayKey()==kO && e.zKey()!=kZ)e.prepareZ();
+   else e.prepare();
    long before=px;
    auto draw=[&](Rect r){ if(r.empty())return; r=even(r); for(int y=r.y0;y<=r.y1;y++) e.renderRow(y,r.x0,r.x1,scr+y*466+r.x0,1); px+=(r.x1-r.x0+1)*(r.y1-r.y0+1);};
    uint32_t s=e.shapeKey(),o=e.overlayKey(),zk=e.zKey(); Rect ov[2]={e.overlayRect(0),e.overlayRect(1)}, z=e.zRect(); bool drew=false;
@@ -22,7 +24,8 @@ int main(){ EyeConfig cfg; Eye e(cfg); e.buildSprites();
    else { if(o!=kO){ for(int i=0;i<2;i++) draw(uni(ov[i],prevOv[i])); drew=true;} if(zk!=kZ){ draw(uni(z,prevZ)); prevFull=uni(prevFull,z); drew=true;} }
    prevOv[0]=ov[0]; prevOv[1]=ov[1]; prevZ=z; kS=s; kO=o; kZ=zk; force=false;
    if(drew){nd++; drawn[f/100]++; pxh[f/100]+=px-before;}
-   for(int y=0;y<466;y++) e.renderRow(y,0,465,ref+y*466,1);
+   Eye full=e;full.prepare();
+   for(int y=0;y<466;y++) full.renderRow(y,0,465,ref+y*466,1);
    if(memcmp(scr,ref,sizeof scr)){ bad++; if(bad<5){int n=0; for(int i=0;i<466*466;i++) n+=scr[i]!=ref[i]; printf("Frame %d (%s): %d falsche Pixel\n",f,moodName(e.mood()),n);} }
  }
  for(int i=0;i<9;i++)printf("Bilder %d-%d: %3d gezeichnet, davon %3d ganz, im Schnitt %6ld Pixel\n",i*100,i*100+99,drawn[i],hist[i],drawn[i]?pxh[i]/drawn[i]:0);

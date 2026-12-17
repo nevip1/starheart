@@ -5,6 +5,7 @@
 #include "board.h"
 #include <Arduino.h>
 #include <Wire.h>
+#include <driver/gpio.h>
 #include <initializer_list>
 
 static bool i2cWrite(uint8_t addr, uint8_t reg, uint8_t val) {
@@ -12,14 +13,16 @@ static bool i2cWrite(uint8_t addr, uint8_t reg, uint8_t val) {
   Wire.write(reg); Wire.write(val);
   return Wire.endTransmission() == 0;
 }
-// Touch liest zuerst mit wiederholtem Start; meldet der I2C-Treiber Fehler
-// (ESP_ERR_INVALID_STATE), wechselt es bei jedem Fehlversuch auf "Stopp zwischen
-// Schreiben und Lesen" und zurück.
-static bool touchStop = false;
+// Keep register selection and read together (repeated START). A NACK is
+// not evidence for switching protocols. Probe offline devices first.
+static bool responds(uint8_t addr){
+  Wire.beginTransmission(addr);
+  return Wire.endTransmission(true)==0;
+}
 static bool i2cRead(uint8_t addr, uint8_t reg, uint8_t *buf, uint8_t n) {
   Wire.beginTransmission(addr);
   Wire.write(reg);
-  if (Wire.endTransmission(addr == I2C_TOUCH && !touchStop) != 0) return false;
+  if (Wire.endTransmission(false) != 0) return false;
   if (Wire.requestFrom(addr, (size_t)n, true) != n) return false;
   for (uint8_t i = 0; i < n; i++) buf[i] = Wire.read();
   return true;
@@ -40,31 +43,35 @@ static Device motion = {I2C_IMU,"IMU",false,0,0,0,0};
 static bool bus = false;
 static uint32_t resetAt, lastTouchAttempt;
 static volatile bool touchPending = false;
-static bool busFault = false;           // Treiber hängt (z.B. ESP_ERR_INVALID_STATE): Bus neu starten
-static uint32_t busResetAt = 0;
+static bool touchIRQSeen=false, touchMissing=false;
+static bool linesLow(){
+  return !gpio_get_level((gpio_num_t)PIN_I2C_SDA)||!gpio_get_level((gpio_num_t)PIN_I2C_SCL);
+}
+static bool busFault=false;
 static void ARDUINO_ISR_ATTR touchEdge() { touchPending = true; }
 static bool due(uint32_t now,uint32_t at) { return (int32_t)(now-at)>=0; }
 
 static void startBus() {
   bus = Wire.begin(PIN_I2C_SDA,PIN_I2C_SCL,100000);
-  if (bus) Wire.setTimeOut(40);   // 10 ms war zu knapp, wenn der andere Kern Flash/NVS sperrt
+  if (bus) Wire.setTimeOut(20);   // bound stalls to one input interval
   else Serial.println("I2C: Wire.begin fehlgeschlagen");
   resetAt = millis()+5000;
 }
 
 static void failed(Device &d) {
   d.online=false;
-  if (&d==&panel) touchStop=!touchStop;
+  if (&d==&panel) {touchPending=false;lastTouchAttempt=millis();}
   ++d.errors;
   if (d.streak<6) ++d.streak;
-  if (d.streak>=2) busFault=true;
+  // A single missing slave must never tear down a healthy shared bus.
+  if (d.streak>=2 && ((!panel.online && !motion.online) ||
+      linesLow())) busFault=true;
   uint32_t wait=125u << (d.streak-1);
   if (&d==&panel && d.streak==6) wait=30000;
   d.retry=millis()+wait;
-  if (d.streak==1 || d.streak==6)
-    Serial.printf("I2C %s 0x%02X Fehler #%u, erneuter Versuch in %u ms%s\n",
-                  d.name,d.addr,(unsigned)d.errors,(unsigned)wait,
-                  &d==&panel ? (touchStop ? " (mit Stopp)" : " (ohne Stopp)") : "");
+  if (d.streak==1 || (d.streak==6 && (d.errors%8==6)))
+    Serial.printf("I2C %s 0x%02X Fehler #%u, erneuter Versuch in %u ms\n",
+                  d.name,d.addr,(unsigned)d.errors,(unsigned)wait);
 }
 static void success(Device &d) {
   if (d.streak) Serial.printf("I2C %s 0x%02X wieder OK\n",d.name,d.addr);
@@ -73,35 +80,55 @@ static void success(Device &d) {
 }
 static void connect(Device &d) {
   if (d.online || !due(millis(),d.retry)) return;
-  if (&d==&panel) lastTouchAttempt=millis();
+  if (&d==&panel) {lastTouchAttempt=millis();touchPending=false;}
+  bool ack=responds(d.addr);
+  if(&d==&panel)touchMissing=!ack;
+  if(!ack){failed(d);return;}
   d.online = d.addr==I2C_TOUCH ? touch::begin() : imu::begin();
   if (!d.online) failed(d);
 }
+// Called only with Wire released. Let the pull-ups raise each line;
+// never drive it high against a device holding it low.
+static void clearLines(){
+  pinMode(PIN_I2C_SDA,INPUT_PULLUP);
+  pinMode(PIN_I2C_SCL,INPUT_PULLUP);
+  delayMicroseconds(10);
+  if(digitalRead(PIN_I2C_SDA)||!digitalRead(PIN_I2C_SCL))return;
+  pinMode(PIN_I2C_SCL,OUTPUT_OPEN_DRAIN);
+  for(int i=0;i<9&&!digitalRead(PIN_I2C_SDA);++i){
+    digitalWrite(PIN_I2C_SCL,LOW);delayMicroseconds(6);
+    digitalWrite(PIN_I2C_SCL,HIGH);delayMicroseconds(6);
+    if(!digitalRead(PIN_I2C_SCL))return;
+  }
+  digitalWrite(PIN_I2C_SCL,LOW);
+  pinMode(PIN_I2C_SDA,OUTPUT_OPEN_DRAIN);
+  digitalWrite(PIN_I2C_SDA,LOW);delayMicroseconds(6);
+  digitalWrite(PIN_I2C_SCL,HIGH);delayMicroseconds(6);
+  digitalWrite(PIN_I2C_SDA,HIGH);delayMicroseconds(6);
+}
 void service() {
-  // Hängender I2C-Treiber: nach wiederholten Fehlern den Bus neu starten (höchstens alle 2 s).
-  if (busFault && bus && due(millis(),busResetAt)) {
+  const uint32_t now=millis();
+  if ((!bus||busFault)&&due(now,resetAt)) {
     busFault=false;
-    Wire.end();
-    startBus();
-    busResetAt=millis()+2000;
-    panel.retry=motion.retry=millis()+20;
-    Serial.println("I2C: Bus neu gestartet");
-  }
-  if (!panel.online && !motion.online && due(millis(),resetAt)) {
-    if (bus) Wire.end();
-    startBus();
-    panel.retry=motion.retry=millis();
-  }
-  if (bus) {
-    connect(motion);
-    // Bei dauerhaft fehlendem Touch nur auf ein neues Signal oder nach
-    // längerer Pause prüfen. Eine funktionierende IMU bleibt aktiv.
-    if (!panel.online && touchPending && panel.streak>=3 && millis()-lastTouchAttempt>=500) {
-      touchPending=false;
-      panel.retry=millis();
+    const bool stuck=bus&&linesLow();
+    if(!bus||stuck||(!panel.online&&!motion.online)){
+      if(bus)Wire.end();
+      bus=false;clearLines();
+      // Preserve offline deadlines. Revalidate only previously live devices.
+      for(Device* d:{&panel,&motion})if(d->online){d->online=false;d->retry=now+20;}
+      startBus();
+      if(bus)Serial.println("I2C: shared bus recovered");
     }
-    connect(panel);
   }
+  if(!bus)return;
+  connect(motion);
+  // A real finger IRQ may wake a sleeping controller before its next poll.
+  // Never send a register transaction on a stale or unacknowledged edge.
+  if(!panel.online&&touchMissing&&touchPending&&now-lastTouchAttempt>=500&&!due(now,panel.retry)){
+    touchPending=false;lastTouchAttempt=now;
+    if(responds(panel.addr))panel.retry=now;
+  }
+  connect(panel);
 }
 void begin() {
   pinMode(PIN_TOUCH_INT,INPUT_PULLUP);
@@ -131,7 +158,9 @@ State read(int16_t &x, int16_t &y) {
   if (!sensors::panel.online) { tracking=false; return State::Error; }
   // Ein aktiver Finger wird bis zum Loslassen verfolgt. Langsames Polling
   // im Leerlauf dient als Rückfall für Platinen ohne angeschlossenes TP_INT.
-  if (!tracking && !sensors::touchPending && millis()-lastPoll<100 &&
+  bool interrupt=sensors::touchPending;
+  const uint32_t idlePoll=sensors::touchIRQSeen?500:100;
+  if (!tracking && !interrupt && millis()-lastPoll<idlePoll &&
       digitalRead(PIN_TOUCH_INT)!=LOW && sensors::panel.reads) return State::Up;
   sensors::touchPending=false;
   lastPoll=millis();
@@ -142,9 +171,11 @@ State read(int16_t &x, int16_t &y) {
     sensors::failed(sensors::panel);
     return State::Error;
   }
+  if((b[0]&15)>2){tracking=false;sensors::failed(sensors::panel);return State::Error;}
   sensors::success(sensors::panel);
   tracking=(b[0]&15)!=0;
   if (!tracking) return State::Up;
+  if(interrupt)sensors::touchIRQSeen=true;
   x=((b[1]&15)<<8)|b[2]; y=((b[3]&15)<<8)|b[4];
   if (x>=LCD_W || y>=LCD_H) return State::Error;
   return State::Down;
@@ -217,7 +248,7 @@ static int dec(uint8_t n){return (n&15)>9?-1:(n>>4)*10+(n&15);}
 static uint8_t bcd(int n){return (n/10)*16+n%10;}
 bool read(Calendar &c){
   uint8_t reg[7],mode;
-  if(!i2cRead(0x51,0,&mode,1)||(mode&0x22)||!i2cRead(0x51,4,reg,7)||(reg[0]&128))return false;
+  if(!sensors::bus||!i2cRead(0x51,0,&mode,1)||(mode&0x22)||!i2cRead(0x51,4,reg,7)||(reg[0]&128))return false;
   Calendar v{2000+dec(reg[6]),dec(reg[5]),dec(reg[3]),dec(reg[2]),dec(reg[1])};
   if(!v.valid())return false;
   c=v;return true;
@@ -225,7 +256,7 @@ bool read(Calendar &c){
 bool set(const Calendar &c){
   if(!c.valid())return false;
   uint8_t mode;
-  if(!i2cRead(0x51,0,&mode,1)||!i2cWrite(0x51,0,mode&~0x22))return false;
+  if(!sensors::bus||!i2cRead(0x51,0,&mode,1)||!i2cWrite(0x51,0,mode&~0x22))return false;
   const int m[]={0,3,2,5,0,3,5,1,4,6,2,4};
   int y=c.year-(c.month<3);
   int weekday=(y+y/4-y/100+y/400+m[c.month-1]+c.day)%7;

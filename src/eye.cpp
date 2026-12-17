@@ -70,11 +70,11 @@ static float sdHeart(float x, float y) {
   float dd = fminf(d1x * d1x + d1y * d1y, d2x * d2x + d2y * d2y);
   return sqrtf(dd) * ((x - y) > 0 ? 1.0f : -1.0f);
 }
-static float segDist(float px, float py, float ax, float ay, float bx, float by) {
+static inline float segDist2(float px, float py, float ax, float ay, float bx, float by) {
   float vx = bx - ax, vy = by - ay, wx = px - ax, wy = py - ay;
   float t = clamp01((wx * vx + wy * vy) / (vx * vx + vy * vy));
   float dx = wx - vx * t, dy = wy - vy * t;
-  return sqrtf(dx * dx + dy * dy);
+  return dx * dx + dy * dy;
 }
 
 Eye::Eye(const EyeConfig &cfg) : c_(cfg) {
@@ -554,8 +554,21 @@ void Eye::update(float dt) {
   for (auto &z : zs_) if (z.on && (z.t += dt) >= 3.2f) z.on = false;
 }
 
+void Eye::prepareZ(){
+  // Compile the moving Zs once. No trigonometry in the pixel loop.
+  glyphCount_=0;
+  for(const auto& z:zs_)if(z.on){
+    float size=z.s+z.t*8;
+    glyphs_[glyphCount_++]={z.x+z.t*22+sinf(z.t*3)*8,z.y-z.t*30,
+       size*.55f,size*.13f,fmaxf(0,1-z.t/3.2f)*.8f};
+  }
+  zBounds_=zRect();
+  zAny_=!zBounds_.empty();
+}
+
 void Eye::prepare() {
   Pre &p = p_;
+  const float oldX=p.ox,oldY=p.oy,oldRX=p.rx,oldRY=p.ry;
   p.rx = c_.eyeRadiusX * (1-.32f*flex_) * zoom_ * (1+.045f*squash_);
   p.ry = c_.eyeRadiusY * (1+flex_) * zoom_ * (1-.43f*squash_);
   static const int offsets[]={0,1,1,1,0,-1,-1,-1}, vertical[]={0,0,1,0,-1,-1,0,1};
@@ -583,7 +596,9 @@ void Eye::prepare() {
   float m = 1.5f / fminf(p.rx, p.ry);
   p.eIn2 = (1 - m) * (1 - m); p.eOut2 = (1 + m) * (1 + m);
 
-  buildSpans();
+  if(!spansReady_||oldX!=p.ox||oldY!=p.oy||oldRX!=p.rx||oldRY!=p.ry){
+    buildSpans();spansReady_=true;
+  }
 
   // bei lid=0 liegt das Lid ganz über dem Auge (kein abgeschnittener Rand)
   float lidY = p.oy - p.ry - 22 * (1 - lid_) + lid_ * (p.ry * 2 + 40);
@@ -602,6 +617,23 @@ void Eye::prepare() {
 
   from565(c_.colWhite, p.white); from565(c_.colIris, p.iris); from565(c_.colHeart, p.heartC);
 
+  prepareZ();
+  if(p.lineOn){
+    dreamOffset_=42*sinf(dreamT_*3);
+    dreamBump_=rest::curve(dreamT_/.6f)*rest::curve((4.8f-dreamT_)/.8f);
+    const float center=p.ox+dream_.shift,radius=.75f*p.rx+dream_.stretch;
+    const float left=center-radius,w=(center+radius)-left;
+    for(int x=0;x<466;++x){
+      int e=x>=p.split;
+      float px=x+.5f-(e?1.f:-1.f)*(p.rx+6);
+      float t=(px-left)/w;
+      if(t<0||t>1){arc_[x]={0,0};continue;}
+      float base=p.oy+12+dream_.lift[e],arc=24+dream_.bend[e];
+      float slope=4*(1-2*t)*arc/w;
+      arc_[x]={base+4*t*(1-t)*arc,sqrtf(1+slope*slope)};
+    }
+  }
+  lidMin_=1e9f;
   // Lidkanten hängen nur von der Spalte ab -> einmal pro Bild statt pro Pixel
   for (int x = 0; x < 466; x++) {
     float side = x < p.split ? -1.f : 1.f;
@@ -621,6 +653,7 @@ void Eye::prepare() {
       ylid_[x]+=shut*(arch-half-ylid_[x]);
       ylow_[x]+=shut*(arch+half-ylow_[x]);
     }
+    if(ylid_[x]<lidMin_)lidMin_=ylid_[x];
   }
   // Pro Auge die tiefste Oberlid- und die höchste Unterlidkante über der Augenbreite.
   // Zeilen jenseits davon haben keinen Lideinfluss und dürfen schnell gefüllt werden.
@@ -645,8 +678,7 @@ void Eye::prepare() {
     ylidMax_[e] = hi; ylowMin_[e] = lo;
   }
   for (int i = 0; i < 16; i++) irisD_[i] = to565(p.iris, i & 3, i >> 2);
-  zBounds_ = zRect();
-  zAny_ = !zBounds_.empty();
+
 
   // für den schnellen Zeichner: Irismitte je Auge, aktuelle Teile auswählen
   for (int e = 0; e < 2; e++) {
@@ -928,9 +960,9 @@ void Eye::renderRow(int y, int x0, int x1, uint16_t *out, int step) const {
       if (a <= b) { lo[n] = a; hi[n] = b; ++n; }
     }
   }
-  if (zRow) for (const auto &z : zs_) if (z.on && n < 8) {
-    const float sz = z.s + z.t * 8, zx = z.x + z.t * 22 + sinf(z.t * 3) * 8, zy = z.y - z.t * 30;
-    const float h = sz * .55f, wv = sz * .13f;
+  if(zRow)for(int k=0;k<glyphCount_;k++){
+    const auto &g=glyphs_[k];
+    const float zx=g.x,zy=g.y,h=g.h,wv=g.width;
     if (py < zy - h - wv - 1 || py > zy + wv + 1) continue;
     lo[n] = (int)floorf(zx - wv - 1); hi[n] = (int)ceilf(zx + h + wv + 1); ++n;
   }
@@ -987,6 +1019,7 @@ static inline void zeroRun(uint16_t *&out, int step, int n) {
 void Eye::renderFast(int y, int x0, int x1, uint16_t *out, int step) const {
   const Pre &p = p_;
   const float py = y + .5f;
+  if(py<=lidMin_-.5f){zeroRun(out,step,x1-x0+1);return;}
   // Gleichmäßige Kantenglättung auch bei flachen Pupillen.
   const float aa = squash_==0 ? 1.f : fmaxf(1.f,pupilRatio_);
   const float prIn=prr_-.5f*aa, prOut=prr_+.5f*aa;
@@ -1006,13 +1039,14 @@ void Eye::renderFast(int y, int x0, int x1, uint16_t *out, int step) const {
     lidFree[e2] = py >= ylidMax_[e2] + .5f && (!p.lowOn || py <= ylowMin_[e2] - .5f);
   const bool flat = pupilFlat && wink_ <= 0;
   // Innenbereich einer Pupillen-Zeile in drei Farbflächen und zwei AA-Ränder teilen.
+  float outer=-1,inner=0;
   auto fillInterior = [&](int x, int last, float cx) {
     auto fillTo = [&](int end, const uint16_t *palette) {
       if (end > last+1) end = last+1;
       if (x < end) { fillRun(out, step, x, end - x, palette + ybase); x = end; }
     };
     if (fy2 < prOut2) {
-      float outer = sqrtf(prOut2-fy2), inner = sqrtf(fmaxf(0,prIn2-fy2));
+      if(outer<0){outer=sqrtf(prOut2-fy2);inner=sqrtf(fmaxf(0,prIn2-fy2));}
       auto edgeTo = [&](int end) {
         for (; x < end && x <= last; ++x, out += step) {
           float dx=x-cx, a=clamp01(.5f+(prr_-fsqrt(dx*dx+fy2))*invAA);
@@ -1087,6 +1121,33 @@ void Eye::renderFast(int y, int x0, int x1, uint16_t *out, int step) const {
           x = to; out -= step;                       // the loop head advances again
           continue;
         }
+      }
+      // Opaque sprite interiors need neither lid math nor ellipse coverage.
+      // Keep fractional mask pixels on the same blend and dither formula.
+      if(rowHit&&x>=hx0&&x<=hx1&&(solidSpin||solidHeart)){
+        int end=sp.i1<x1?sp.i1:x1;
+        if(!e&&end>=p.split)end=p.split-1;
+        if(end>hx1)end=hx1;
+        const uint16_t *solid=solidSpin?pupilD_+ybase:heartD;
+        const float *ink=solidSpin?p.white:p.heartC;
+        for(;x<=end;++x,out+=step){
+          int dx=x-ax_[e];
+          uint8_t a;
+          if(solidHeart)a=maskAt(curHeart_,dx,dy);
+          else switch(turn){
+            case 0:a=maskAt(curSpiral_,dx,dy);break;
+            case 1:a=maskAt(curSpiral_,dy,-dx);break;
+            case 2:a=maskAt(curSpiral_,-dx,-dy);break;
+            default:a=maskAt(curSpiral_,-dy,dx);break;
+          }
+          if(!a)*out=irisD_[ybase+(x&3)];
+          else if(a==255)*out=solid[x&3];
+          else{
+            float rgb[3]={p.iris[0],p.iris[1],p.iris[2]};
+            mix3(rgb,ink,a*(1/255.f));*out=to565(rgb,x,y);
+          }
+        }
+        --x;out-=step;continue;
       }
     }
     const float yl = ylid_[x];
@@ -1188,7 +1249,7 @@ uint16_t Eye::shade(int x, int y) const {
   const bool extras = p.lineOn || zAny_;   // Schlaf-Linie oder Zs: dann keine Abkürzungen
   const Span &sp = spans_[y][x >= p.split];
   float eyeCov;
-  if (x < sp.o0 || x > sp.o1) {
+  if (x < sp.o0 || x > sp.o1 || py<=ylid_[x]-.5f) {
     if (!extras) return 0;                 // schnell: außerhalb der Augen ist alles schwarz
     eyeCov = 0;
   } else if (x >= sp.i0 && x <= sp.i1) eyeCov = 1;
@@ -1242,30 +1303,30 @@ uint16_t Eye::shade(int x, int y) const {
   }
 
   // --- geschlossenes Auge: geschwungene Linie ---
-  if (p.lineOn) {
+  if (p.lineOn && py>=p.oy-32 && py<=p.oy+65) {
     int index=side>0;
     float center=p.ox+dream_.shift;
     float radius=.75f*p.rx+dream_.stretch;
     float base=p.oy+12+dream_.lift[index], arc=24+dream_.bend[index];
-    float x0=center-radius,x1=center+radius,w=x1-x0;
-    float tt = (px - x0) / w, dist;
-    if (tt >= 0 && tt <= 1) {
-      float yc = base + 4*tt*(1-tt)*arc;
-      float slope = 4*(1-2*tt)*arc/w;
-      dist = fabsf(py - yc) / sqrtf(1 + slope * slope);
-    } else {
-      float ex2 = tt < 0 ? x0 : x1, ey2 = base;
-      dist = sqrtf((px - ex2) * (px - ex2) + (py - ey2) * (py - ey2));
+    const ArcSample &a=arc_[x];
+    float stroke=0;
+    if(a.norm>0){
+      const float d=fabsf(py-a.y);
+      if(d<5.5f*a.norm)stroke=d<=4.5f*a.norm?1.f:clamp01(5.5f-d/a.norm);
+    }else{
+      float ex2=px<center?center-radius:center+radius;
+      float d2=(px-ex2)*(px-ex2)+(py-base)*(py-base);
+      if(d2<30.25f)stroke=d2<=20.25f?1.f:clamp01(5.5f-sqrtf(d2));
     }
-    float stroke=clamp01(5.5f-dist);
     if(peek_>0&&index==0){
       float a=rest::curve(peek_/.4f)*rest::curve((1.45f-peek_)/.34f);
       float u=(px-center)/radius,v=(py-base-10)/26;
       float pupil=clamp01(14-hypotf(px-center-9,py-base-9));
       stroke+=(clamp01((1-u*u-v*v)*15)*(1-pupil)-stroke)*a;
     }else if(dreaming()){
-      float dx=px-center-42*sinf(dreamT_*3);
-      float bump=rest::curve(dreamT_/.6f)*rest::curve((4.8f-dreamT_)/.8f);
+      float dx=px-center-dreamOffset_;
+      float bump=dreamBump_;
+      float tt=(px-(center-radius))/((center+radius)-(center-radius));
       if(fabsf(dx)<22)stroke=fmaxf(stroke,bump*clamp01(11-hypotf(dx,py-base-4*tt*(1-tt)*arc+4)));
     }
     mix3(col,p.iris,stroke*p.lineA);
@@ -1273,14 +1334,14 @@ uint16_t Eye::shade(int x, int y) const {
 
   px = x + .5f;
   // --- Zs beim Schlafen ---
-  for (auto &z : zs_) if (z.on) {
-    float sz = z.s + z.t * 8, zx = z.x + z.t * 22 + sinf(z.t * 3) * 8, zy = z.y - z.t * 30;
-    float h = sz * .55f, wv = sz * .13f;
-    if (px < zx - wv || px > zx + h + wv || py < zy - h - wv || py > zy + wv) continue;
-    float dd = fminf(segDist(px, py, zx, zy - h, zx + h, zy - h),
-               fminf(segDist(px, py, zx + h, zy - h, zx, zy), segDist(px, py, zx, zy, zx + h, zy)));
-    float a = fmaxf(0, 1 - z.t / 3.2f) * .8f;
-    mix3(col, p.iris, clamp01(wv * .5f - dd + .5f) * a);
+  for(int k=0;k<glyphCount_;++k){
+    const auto &g=glyphs_[k];
+    float zx=g.x,zy=g.y,h=g.h,wv=g.width;
+    if(px<zx-wv||px>zx+h+wv||py<zy-h-wv||py>zy+wv)continue;
+    float dd=fminf(segDist2(px,py,zx,zy-h,zx+h,zy-h),
+             fminf(segDist2(px,py,zx+h,zy-h,zx,zy),segDist2(px,py,zx,zy,zx+h,zy)));
+    const float edge=wv*.5f+.5f;
+    if(dd<edge*edge)mix3(col,p.iris,clamp01(edge-sqrtf(dd))*g.alpha);
   }
   return to565(col, x, y);
 }

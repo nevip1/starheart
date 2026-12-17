@@ -74,6 +74,7 @@ public:
   uint16_t shade(int x, int y) const;
   // Pro Frame einmal aufrufen, bevor shade() benutzt wird
   void prepare();
+  void prepareZ(); // only when shape and overlay are unchanged
   // Fingerabdruck des Bildes: gleich = nichts hat sich bewegt, Neuzeichnen unnötig
   uint32_t visualKey() const;
   // Fingerabdrücke einzelner Bildteile (gleich = dieser Teil hat sich nicht verändert):
@@ -143,7 +144,12 @@ private:
     float hcx, htipY, hk, heartA, spiralA, pupilA, lineA;
     float spin;
     float white[3], iris[3], irisL[3], heartC[3];
-  } p_;
+  } p_{};
+  struct Glyph { float x,y,h,width,alpha; } glyphs_[6];
+  int glyphCount_=0;
+  struct ArcSample { float y,norm; } arc_[466];
+  float lidMin_=0,dreamOffset_=0,dreamBump_=0;
+  bool spansReady_=false;
 
   // --- Beschleunigung (alles einmalig bzw. pro Bild vorberechnet) ---
   void buildSpans();

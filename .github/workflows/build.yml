@@ -15,6 +15,10 @@ jobs:
           key: pio-${{ hashFiles('platformio.ini') }}
       - run: pip install platformio
       - run: pio run
+      - name: I2C recovery and retry isolation
+        run: |
+          g++ -O2 -Itools/i2c_sim -Iinclude -Isrc tools/i2c_sim/test.cpp -o i2ctest
+          ./i2ctest
       - name: Augen-Renderer auf dem PC testen
         run: |
           mkdir -p out
