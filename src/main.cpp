@@ -144,6 +144,7 @@ static Rect toLog(const Rect &r) {
   physToLog(r.x0, r.y0, ax, ay); physToLog(r.x1, r.y1, bx, by);
   return {(int16_t)min(ax, bx), (int16_t)min(ay, by), (int16_t)max(ax, bx), (int16_t)max(ay, by)};
 }
+static uint16_t rowBuf[2][LCD_W > LCD_H ? LCD_W : LCD_H];   // je Kern eine Zeile
 static void renderRows(int ya, int yb) {
   const Rect &pr = s_phys, &lr = s_log;
   const int w = pr.x1 - pr.x0 + 1;
@@ -157,11 +158,19 @@ static void renderRows(int ya, int yb) {
       case 2: step = -1; break;
       default: step = -w; break;
     }
-    if (ui::enabled()) ui::renderRow(ly, lr.x0, lr.x1, out, step);
+    // Gedrehte Anzeige: Zeile erst mit Schrittweite 1 (schnelle Füllschleifen), dann verteilen.
+    // Jeder Kern hat seinen eigenen Zeilenpuffer.
+    uint16_t *dst = out;
+    int dstStep = step;
+    const int n = lr.x1 - lr.x0 + 1;
+    uint16_t *tmp = nullptr;
+    if (step != 1) { tmp = rowBuf[xPortGetCoreID() & 1]; dst = tmp; dstStep = 1; }
+    if (ui::enabled()) ui::renderRow(ly, lr.x0, lr.x1, dst, dstStep);
     else {
-      eye.renderRow(ly,lr.x0,lr.x1,out,step);
-      if(ring.filled)ring.overlay(ly,lr.x0,lr.x1,out,step,CFG.colIris==0xC8C2?0xFAF2:0x65DF);
+      eye.renderRow(ly,lr.x0,lr.x1,dst,dstStep);
+      if(ring.filled)ring.overlay(ly,lr.x0,lr.x1,dst,dstStep,CFG.colIris==0xC8C2?0xFAF2:0x65DF);
     }
+    if (tmp) for (int k = 0; k < n; ++k, out += step) *out = tmp[k];
   }
 }
 static void workerTask(void *) {

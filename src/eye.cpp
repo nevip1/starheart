@@ -5,6 +5,8 @@
 #include "eye.h"
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
 #ifdef ESP_PLATFORM
 #include <esp_heap_caps.h>
 // große Masken ins PSRAM (8 MB), nicht in den knappen internen Speicher
@@ -944,6 +946,30 @@ void Eye::renderRow(int y, int x0, int x1, uint16_t *out, int step) const {
   if (x <= x1) renderFast(y, x, x1, out, step);
 }
 
+// Zeilen mit Schrittweite 1 zweipixelweise (32 Bit) schreiben: auf dem ESP32-S3 sind die
+// Einzelpixel-Schleifen sonst der Engpass. pal zeigt auf die 4 Dither-Farben der Zeile.
+static inline void fillRun(uint16_t *&out, int step, int x, int n, const uint16_t *pal) {
+  if (n <= 0) return;
+  if (step != 1) { for (; n > 0; --n, ++x, out += step) *out = pal[x & 3]; return; }
+  if ((uintptr_t)out & 2) { *out++ = pal[x & 3]; ++x; --n; }
+  const uint32_t w0 = pal[x & 3] | ((uint32_t)pal[(x + 1) & 3] << 16);
+  const uint32_t w1 = pal[(x + 2) & 3] | ((uint32_t)pal[(x + 3) & 3] << 16);
+  uint16_t *a = (uint16_t *)__builtin_assume_aligned(out, 4);
+  for (; n >= 4; n -= 4, x += 4, a += 4) { memcpy(a, &w0, 4); memcpy(a + 2, &w1, 4); }
+  out = a;
+  for (; n > 0; --n, ++x) *out++ = pal[x & 3];
+}
+static inline void zeroRun(uint16_t *&out, int step, int n) {
+  if (n <= 0) return;
+  if (step != 1) { for (; n > 0; --n, out += step) *out = 0; return; }
+  if ((uintptr_t)out & 2) { *out++ = 0; --n; }
+  const uint32_t z = 0;
+  uint16_t *a = (uint16_t *)__builtin_assume_aligned(out, 4);
+  for (; n >= 2; n -= 2, a += 2) memcpy(a, &z, 4);
+  out = a;
+  if (n > 0) *out++ = 0;
+}
+
 void Eye::renderFast(int y, int x0, int x1, uint16_t *out, int step) const {
   const Pre &p = p_;
   const float py = y + .5f;
@@ -969,7 +995,7 @@ void Eye::renderFast(int y, int x0, int x1, uint16_t *out, int step) const {
   auto fillInterior = [&](int x, int last, float cx) {
     auto fillTo = [&](int end, const uint16_t *palette) {
       if (end > last+1) end = last+1;
-      for (; x < end; ++x, out += step) *out = palette[ybase+(x&3)];
+      if (x < end) { fillRun(out, step, x, end - x, palette + ybase); x = end; }
     };
     if (fy2 < prOut2) {
       float outer = sqrtf(prOut2-fy2), inner = sqrtf(fmaxf(0,prIn2-fy2));
@@ -1017,7 +1043,16 @@ void Eye::renderFast(int y, int x0, int x1, uint16_t *out, int step) const {
   for (int x = x0; x <= x1; x++, out += step) {
     const int e = x >= p.split;
     const Span &sp = spans_[y][e];
-    if (x < sp.o0 || x > sp.o1) { *out = 0; continue; }
+    if (x < sp.o0 || x > sp.o1) {
+      // Leere Spalten am Stück nullen: bis zum Spannenanfang bzw. bis zum Ende dieses Auges.
+      int end = x < sp.o0 ? sp.o0 - 1 : x1;
+      if (end > x1) end = x1;
+      if (!e && end >= p.split) end = p.split - 1;
+      if (end < x) end = x;
+      zeroRun(out, step, end - x + 1);
+      x = end; out -= step;                          // the loop head advances again
+      continue;
+    }
     // Bei offenen Augen nur die weichen Ränder einzeln mischen.
     if (flat && lidFree[e] && x>=sp.i0 && x<=sp.i1) {
       int end = sp.i1 < x1 ? sp.i1 : x1;
@@ -1034,8 +1069,8 @@ void Eye::renderFast(int y, int x0, int x1, uint16_t *out, int step) const {
         if (!e && end >= p.split) end = p.split - 1;
         const int to = (!rowHit || x > hx1) ? end : (hx0 - 1 < end ? hx0 - 1 : end);
         if (to >= x) {
-          for (; x <= to; ++x, out += step) *out = irisD_[ybase + (x & 3)];
-          --x; out -= step;                          // the loop head advances again
+          fillRun(out, step, x, to - x + 1, irisD_ + ybase);
+          x = to; out -= step;                       // the loop head advances again
           continue;
         }
       }
