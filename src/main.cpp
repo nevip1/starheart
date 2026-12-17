@@ -492,6 +492,7 @@ static float g_ax, g_ay, g_az;                // letzte Messung (für "i")
 static Jolts jolts;
 static Handling handling;
 static unsigned shakeCount = 0;
+static int heapTestAddr = 0;
 static float maxJerk = 0;
 static void mapAxes(float &ax,float &ay){
 #if IMU_SWAP_XY
@@ -653,6 +654,30 @@ static void handleSerial() {
         Serial.printf("Zeichentest: %u us fuer %d x %d Pixel = %u ns/Pixel | intern frei %u kB, PSRAM frei %u kB\n",
                       (unsigned)best, w, r.y1 - r.y0 + 1, (unsigned)(best * 1000ull / ((uint32_t)w * (r.y1 - r.y0 + 1))),
                       (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024), (unsigned)(ESP.getFreePsram() / 1024));
+        // Rohdaten: Takt, Speicherorte und einfache Schleifen. 0x3C.. = PSRAM, 0x3FC.. = interner RAM.
+        Serial.printf("CPU %u MHz | Flash %u MHz | Eye@%p Band@%p Heap-Test@%p\n",
+                      (unsigned)ESP.getCpuFreqMHz(), (unsigned)(ESP.getFlashChipSpeed() / 1000000),
+                      (void *)&eye, (void *)bands[0], (void *)&heapTestAddr);
+        {
+          volatile float f = 1.0001f; uint32_t t = micros();
+          for (int i = 0; i < 200000; ++i) f = f * 1.0000001f + 0.5f;
+          t = micros() - t;
+          Serial.printf("Float: %u ns pro Rechenschritt\n", (unsigned)(t * 1000ull / 200000));
+          volatile uint32_t sum = 0;
+          uint16_t *dma = bands[0];
+          t = micros();
+          for (int rep = 0; rep < 20; ++rep) for (int i = 0; i < 8192; ++i) dma[i] = (uint16_t)i;
+          t = micros() - t;
+          Serial.printf("Schreiben intern: %u ns pro Pixel\n", (unsigned)(t * 1000ull / (20 * 8192)));
+          uint16_t *ps = (uint16_t *)heap_caps_malloc(8192 * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+          if (ps) {
+            t = micros();
+            for (int rep = 0; rep < 20; ++rep) for (int i = 0; i < 8192; ++i) sum += ps[i];
+            t = micros() - t;
+            Serial.printf("Lesen PSRAM: %u ns pro Wert\n", (unsigned)(t * 1000ull / (20 * 8192)));
+            free(ps);
+          }
+        }
       }
     }
     else if (c == 'd') eye.dizzy();
