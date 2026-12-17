@@ -12,10 +12,14 @@ static bool i2cWrite(uint8_t addr, uint8_t reg, uint8_t val) {
   Wire.write(reg); Wire.write(val);
   return Wire.endTransmission() == 0;
 }
+// Touch liest zuerst mit wiederholtem Start; meldet der I2C-Treiber Fehler
+// (ESP_ERR_INVALID_STATE), wechselt es bei jedem Fehlversuch auf "Stopp zwischen
+// Schreiben und Lesen" und zurück.
+static bool touchStop = false;
 static bool i2cRead(uint8_t addr, uint8_t reg, uint8_t *buf, uint8_t n) {
   Wire.beginTransmission(addr);
   Wire.write(reg);
-  if (Wire.endTransmission(addr == I2C_TOUCH) != 0) return false;
+  if (Wire.endTransmission(addr == I2C_TOUCH && !touchStop) != 0) return false;
   if (Wire.requestFrom(addr, (size_t)n, true) != n) return false;
   for (uint8_t i = 0; i < n; i++) buf[i] = Wire.read();
   return true;
@@ -48,14 +52,16 @@ static void startBus() {
 
 static void failed(Device &d) {
   d.online=false;
+  if (&d==&panel) touchStop=!touchStop;
   ++d.errors;
   if (d.streak<6) ++d.streak;
   uint32_t wait=125u << (d.streak-1);
   if (&d==&panel && d.streak==6) wait=30000;
   d.retry=millis()+wait;
   if (d.streak==1 || d.streak==6)
-    Serial.printf("I2C %s 0x%02X Fehler #%u, erneuter Versuch in %u ms\n",
-                  d.name,d.addr,(unsigned)d.errors,(unsigned)wait);
+    Serial.printf("I2C %s 0x%02X Fehler #%u, erneuter Versuch in %u ms%s\n",
+                  d.name,d.addr,(unsigned)d.errors,(unsigned)wait,
+                  &d==&panel ? (touchStop ? " (mit Stopp)" : " (ohne Stopp)") : "");
 }
 static void success(Device &d) {
   if (d.streak) Serial.printf("I2C %s 0x%02X wieder OK\n",d.name,d.addr);

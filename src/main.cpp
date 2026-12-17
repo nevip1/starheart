@@ -635,6 +635,26 @@ static void handleSerial() {
     else if (c == 'v') eye.power(false,true);
     else if (c == 'x') eye.power(false,false);
     else if (c == 's') eye.shake();
+    else if (c == 'y') {
+      // Messung: nur dieser Kern zeichnet den Augenbereich, ohne Senden. Zeigt, ob das
+      // Zeichnen selbst langsam ist (PSRAM/Cache) oder nur durch andere Tasks gebremst wird.
+      Rect r = eye.contentRect();
+      if (r.empty() || !bands[0]) { Serial.println("Kein Bereich"); }
+      else {
+        eye.prepare();
+        const int w = r.x1 - r.x0 + 1;
+        uint32_t best = 0xFFFFFFFF;
+        for (int pass = 0; pass < 5; ++pass) {
+          uint32_t t = micros();
+          for (int y = r.y0; y <= r.y1; ++y) eye.renderRow(y, r.x0, r.x1, bands[0], 1);
+          t = micros() - t;
+          if (t < best) best = t;
+        }
+        Serial.printf("Zeichentest: %u us fuer %d x %d Pixel = %u ns/Pixel | intern frei %u kB, PSRAM frei %u kB\n",
+                      (unsigned)best, w, r.y1 - r.y0 + 1, (unsigned)(best * 1000ull / ((uint32_t)w * (r.y1 - r.y0 + 1))),
+                      (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024), (unsigned)(ESP.getFreePsram() / 1024));
+      }
+    }
     else if (c == 'd') eye.dizzy();
     else if (c == 'j') eye.dreamNow();
     else if (c == 'z') eye.forceSleepy();
@@ -715,7 +735,7 @@ void setup() {
   drawFrame();
   s_tRender=s_tPush=s_pixels=0;
   if (ui::settings.vibration) motor::buzz(60, 160);                      // "Hallo"
-  Serial.println("Befehle: t=antippen s=schuetteln z=muede i=Sensoren r0..r3=Drehung m=Menu n=Weiter +=Auswahl");
+  Serial.println("Befehle: b=Zeichentest t=antippen s=schuetteln z=muede i=Sensoren r0..r3=Drehung m=Menu n=Weiter +=Auswahl");
 }
 
 void loop() {
