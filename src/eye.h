@@ -16,6 +16,9 @@ struct Rect { int16_t x0, y0, x1, y1; bool empty() const { return x1 < x0 || y1 
 
 class Eye {
 public:
+  float lightGaze() const { return (p_.ix-233.f)/30.f; }
+  float lightOpen() const { return st_==Mood::SLEEP?0.f:1.f-lid_; }
+  uint16_t lightColor() const { return heart_>.5f?c_.colHeart:c_.colIris; }
   explicit Eye(const EyeConfig &cfg);
 
   // Eingaben (Koordinaten im Augen-Bild, 0..465; Neigung -1..1)

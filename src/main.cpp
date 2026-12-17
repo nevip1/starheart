@@ -21,6 +21,8 @@
 #include "handling.h"
 #include "motion_health.h"
 #include "hold_ring.h"
+#include "gaze_light.h"
+static GazeLight light;
 static HoldRing ring;
 static Orientation orientation;
 static bool saveUpright=false;
@@ -168,6 +170,7 @@ static void renderRows(int ya, int yb) {
     if (ui::enabled()) ui::renderRow(ly, lr.x0, lr.x1, dst, dstStep);
     else {
       eye.renderRow(ly,lr.x0,lr.x1,dst,dstStep);
+      light.overlay(ly,lr.x0,lr.x1,dst,dstStep);
       if(ring.filled)ring.overlay(ly,lr.x0,lr.x1,dst,dstStep,CFG.colIris==0xC8C2?0xFAF2:0x65DF);
     }
     if (tmp) for (int k = 0; k < n; ++k, out += step) *out = tmp[k];
@@ -278,6 +281,8 @@ static bool drawFrame() {
     return true;
   }
   eye.prepare();
+  Rect oldLight=light.area;
+  bool lightChanged=light.update(eye.lightGaze(),eye.lightOpen(),eye.lightColor());
   Rect ov[2] = {eye.overlayRect(0), eye.overlayRect(1)}, z = eye.zRect();
   bool drew = false;
   static uint32_t oldOutline;
@@ -340,6 +345,10 @@ static bool drawFrame() {
       s_prevFull = unite(s_prevFull, z);
       drew = true;
     }
+  }
+  if(lightChanged||s_force){
+    Rect glow=unite(oldLight,light.area);
+    if(!glow.empty()){ drawRect(glow); drew=true; }
   }
   current ^= 1; hadMap=mapped;
   oldOutline = outline;
