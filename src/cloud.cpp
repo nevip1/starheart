@@ -3,6 +3,7 @@
 #include <WiFi.h>
 #include <esp_wifi.h>
 #include <WebServer.h>
+#include <DNSServer.h>
 #include <Preferences.h>
 #include <esp_http_client.h>
 #include <esp_crt_bundle.h>
@@ -12,7 +13,7 @@
 #include <cJSON.h>
 #include <time.h>
 
-#define STARHEART_BUILD 2
+#define STARHEART_BUILD 3
 #define STRINGIFY_(x) #x
 #define STRINGIFY(x) STRINGIFY_(x)
 namespace cloud {
@@ -25,6 +26,7 @@ static Look active{};
 static Preferences prefs;
 static Login login{};
 static Screen state;
+static char account[26]="";
 static void show(const char* title,const char* line="",const char* detail=""){
   snprintf(state.title,sizeof state.title,"%s",title);
   snprintf(state.line,sizeof state.line,"%s",line);
@@ -123,9 +125,9 @@ static bool connect(const Login& l){
 }
 static void resetLook(){Look l{};xQueueOverwrite(looks,&l);}
 static void clearLogin(){
-  prefs.remove("login");login={};state={};resetLook();radioOff();show("NOT LINKED","STAR.NEVIP.DEV");
+  prefs.remove("login");login={};state={};account[0]=0;resetLook();radioOff();show("NOT LINKED","STAR.NEVIP.DEV");
 }
-static bool portal(Login& next,String& code){
+static bool portal(Login& next){
   static unsigned attempt=0;
   static const uint8_t channels[]={6,1,11};
   const IPAddress ip(192,168,4,1);
@@ -154,37 +156,46 @@ static bool portal(Login& next,String& code){
   }
   if(!active){show("WIFI START FAILED","CHECK POWER","TAP SET UP TO RETRY");return false;}
   WebServer server(80);
+  DNSServer dns;
   bool ready=false;
+  // Phones probe a made-up address to detect captive networks. Answering every
+  // name with our own IP and redirecting to the form opens the setup page by itself.
+  auto redirect=[&](){
+    server.sendHeader("Location","http://192.168.4.1/");
+    server.sendHeader("Cache-Control","no-store");
+    server.send(302,"text/plain","");
+  };
+  server.onNotFound([&](){if(server.method()==HTTP_GET||server.method()==HTTP_HEAD)redirect();else server.send(404);});
   server.on("/",HTTP_GET,[&](){
-    if(server.hostHeader()!="192.168.4.1"){server.send(403);return;}
+    if(server.hostHeader()!="192.168.4.1"){redirect();return;}
     server.sendHeader("Cache-Control","no-store");
     server.sendHeader("X-Frame-Options","DENY");
     String form=R"html(<!doctype html><meta name=viewport content="width=device-width, initial-scale=1">
 <style>body{font:18px system-ui;background:#eeedff;color:#17132d;max-width:380px;margin:8vh auto;padding:20px}
 input,button{display:block;width:100%;padding:16px;border:0;border-radius:16px;box-sizing:border-box;font:inherit;margin:8px 0 20px}button{background:#211c35;color:white}</style>
-<h1>Starheart &#10022;</h1>Connected to your star! Choose your home 2.4 GHz Wi-Fi. The Wi-Fi password stays on this device. Never enter your Starheart password here.<p>
+<h1>Starheart &#10022;</h1>Connected to your star! Choose your home 2.4 GHz Wi-Fi. The Wi-Fi password stays on this device. Never enter your Starheart password here. Your star will show a short link code next.<p>
 <form method=post autocomplete=off><label>Network name<input name=s required maxlength=32 autocapitalize=none></label>
 <label>Wi-Fi password<input name=p type=password maxlength=64></label>)html";
-    if(!login.token[0])form+="<label>Link code from star.nevip.dev<input name=c placeholder='12 characters' autocapitalize=none spellcheck=false required pattern='[a-fA-F0-9]{12}' maxlength=12></label>";
     form+="<input type=hidden name=n value='"+nonceValue+"'><button>Continue on your star</button></form>";
     server.send(200,"text/html",form);
   });
   server.on("/",HTTP_POST,[&](){
     if(server.hostHeader()!="192.168.4.1"||server.arg("n")!=nonceValue){server.send(403);return;}
     String ssid=server.arg("s"),pass=server.arg("p");
-    code=server.arg("c");code.toLowerCase();
-    if(!ssid.length()||ssid.length()>32||pass.length()>64||(!login.token[0]&&!valid(code.c_str(),12))){
-      server.send(400,"text/plain","Check network and code. Go back to retry.");return;
+    if(!ssid.length()||ssid.length()>32||pass.length()>64){
+      server.send(400,"text/plain","Check the network name and password. Go back to retry.");return;
     }
     ssid.toCharArray(next.ssid,sizeof next.ssid);pass.toCharArray(next.pass,sizeof next.pass);
-    server.send(200,"text/plain","Confirm on the star. Reconnect your phone to the internet.");ready=true;
+    server.send(200,"text/plain",login.token[0]?"Confirm on the star. Reconnect your phone to the internet.":"Done! Reconnect your phone to the internet. Your star now shows a link code.");ready=true;
   });
+  dns.start(53,"*",ip);
   server.begin();state.portal=true;state.phone=false;
   show(name.c_str(),pwd.c_str(),"192.168.4.1");
   uint32_t start=millis();
   bool cancelled=false;
   while(!ready&&millis()-start<300000){
     if(receive()==Cancel){cancelled=true;break;}
+    dns.processNextRequest();
     server.handleClient();
     bool joined=WiFi.softAPgetStationNum()>0;
     if(joined!=state.phone){
@@ -194,37 +205,75 @@ input,button{display:block;width:100%;padding:16px;border:0;border-radius:16px;b
     delay(15);
   }
   if(ready)delay(300);
-  server.stop();state.portal=false;state.phone=false;
+  server.stop();dns.stop();state.portal=false;state.phone=false;
   if(!ready)show(cancelled?"CANCELLED":"SETUP TIMED OUT","TAP SET UP TO RETRY");
   return ready;
 }
+// The star asks the service for a short code, shows it, and waits until the
+// signed-in owner enters it on the website. Nothing has to be typed on the phone
+// while it is joined to the offline setup network.
+static bool linkAccount(Login& next){
+  nonce(32).toCharArray(next.token,sizeof next.token);
+  char code[8]="";
+  auto present=[&](){
+    char spaced[12],url[48];
+    snprintf(spaced,sizeof spaced,"%.3s %.3s",code,code+3);
+    snprintf(url,sizeof url,"https://star.nevip.dev/?link=%s",code);
+    state.pairing=true;state.busy=false;
+    show(spaced,"STAR.NEVIP.DEV",url);
+  };
+  uint32_t started=millis(),nextPoll=0;
+  int failures=0;
+  bool linked=false,cancelled=false;
+  state.busy=true;show("GETTING CODE");
+  while(!linked&&!cancelled&&millis()-started<600000&&failures<15){
+    if(receive()==Cancel){cancelled=true;break;}
+    delay(100);
+    if(int32_t(millis()-nextPoll)<0)continue;
+    nextPoll=millis()+3000;
+    if(WiFi.status()!=WL_CONNECTED){failures++;WiFi.reconnect();continue;}
+    cJSON* doc=nullptr;
+    int status=post(code[0]?"poll":"start",next.token,"{}",&doc);
+    if(status!=200){failures++;continue;}
+    failures=0;
+    auto flag=cJSON_GetObjectItemCaseSensitive(doc,"linked");
+    const char* fresh=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(doc,"code"));
+    auto open=cJSON_GetObjectItemCaseSensitive(doc,"open");
+    if(cJSON_IsTrue(flag))linked=true;
+    else if(fresh&&strlen(fresh)==6&&strspn(fresh,"ABCDEFGHJKMNPQRSTUVWXYZ23456789")==6){
+      if(strcmp(code,fresh)){snprintf(code,sizeof code,"%s",fresh);present();}
+    }else if(code[0]&&cJSON_IsFalse(open))code[0]=0;   // expired: ask for a new one
+    cJSON_Delete(doc);
+  }
+  state.pairing=false;state.busy=false;
+  if(linked)return true;
+  show(cancelled?"CANCELLED":failures>=15?"LINK FAILED":"CODE EXPIRED","TAP SET UP TO RETRY");
+  return false;
+}
 static void pairDevice(){
   state.update=0;state.busy=true;show("STARTING WIFI");radioOff();state.busy=false;
-  Login next=login;String code;
-  bool ready=portal(next,code);radioOff();
+  Login next=login;
+  bool ready=portal(next);radioOff();
   if(!ready)return;
-  state.confirm=true;code.toUpperCase();
-  show("CONFIRM",login.token[0]?"CHANGE WIFI":code.c_str(),"CHECK ON YOUR PHONE");
-  Action a=None;
-  for(int i=0;i<600&&a==None;i++){delay(100);a=receive();}
-  state.confirm=false;
-  if(a!=Confirm){show("CANCELLED");return;}
+  if(login.token[0]){
+    state.confirm=true;
+    show("CONFIRM","CHANGE WIFI","CHECK ON YOUR PHONE");
+    Action a=None;
+    for(int i=0;i<600&&a==None;i++){delay(100);a=receive();}
+    state.confirm=false;
+    if(a!=Confirm){show("CANCELLED");return;}
+  }
   state.busy=true;show("CONNECTING");
   bool ok=connect(next);
   const bool connected=ok;
-  int result=-1;
-  if(ok&&!login.token[0]){
-    nonce(32).toCharArray(next.token,sizeof next.token);
-    String body=String("{\"code\":\"")+code+"\"}";
-    result=post("join",next.token,body.c_str());
-    if(result<0)result=post("join",next.token,body.c_str());
-    ok=result==200;
-  }
+  if(ok&&!login.token[0])ok=linkAccount(next);
   if(ok&&prefs.putBytes("login",&next,sizeof next)==sizeof next){
     login=next;state.busy=false;show("LINKED");return;
   }
-  radioOff();state.busy=false;
-  show(!connected?"CHECK HOME WIFI":result==403?"CHECK LINK CODE":"LINK FAILED",!connected?"USE 2.4 GHZ":"TRY AGAIN");
+  if(!connected||login.token[0]){
+    radioOff();state.busy=false;
+    show(!connected?"CHECK HOME WIFI":"LINK FAILED",!connected?"USE 2.4 GHZ":"TRY AGAIN");
+  }else radioOff();
 }
 static uint16_t rgb565(const char* hex){
   uint32_t v=strtoul(hex,nullptr,16);
@@ -244,6 +293,11 @@ static void syncDevice(const Snapshot& s,int approved){
   };
   auto str=[&](const char* key){return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(doc,key));};
   int rev=number("rev"),v=number("version");
+  if(const char* who=str("name")){
+    int n=0;
+    for(;*who&&n<24;who++)if(isalnum((unsigned char)*who))account[n++]=toupper((unsigned char)*who);
+    account[n]=0;
+  }
   if(rev>s.rev&&valid(str("iris"),6)&&valid(str("pupil"),6)){
     Look l{rev,rgb565(str("iris")),rgb565(str("pupil")),true};
     xQueueOverwrite(looks,&l);
@@ -253,7 +307,7 @@ static void syncDevice(const Snapshot& s,int approved){
     state.busy=true;show("UPDATING","KEEP POWER ON");
     if(install(v,number("size"),str("sha")))ESP.restart();
     state.busy=false;show("INSTALL FAILED","TRY AGAIN");
-  }else show("ONLINE",state.update?"UPDATE READY":"STAR.NEVIP.DEV","BUILD " STRINGIFY(STARHEART_BUILD));
+  }else show("ONLINE",state.update?"UPDATE READY":account[0]?account:"STAR.NEVIP.DEV","BUILD " STRINGIFY(STARHEART_BUILD));
   cJSON_Delete(doc);
 }
 static void worker(void*){
@@ -264,7 +318,7 @@ static void worker(void*){
   for(;;){
     delay(100);
     auto a=receive();
-    if(a==Setup){pairDevice();due=millis()+5000;continue;}
+    if(a==Setup){pairDevice();due=millis()+1000;continue;}
     if(a==Forget&&login.token[0]){
       state.busy=true;show("REMOVING");
       if(WiFi.status()==WL_CONNECTED)post("forget",login.token,"{}");
@@ -272,9 +326,11 @@ static void worker(void*){
     }
     if(!login.token[0]||!xQueuePeek(stats,&s,0))continue;
     if(s.pocket){if(WiFi.getMode()!=WIFI_OFF){radioOff();show("PAUSED");}due=millis();continue;}
-    if(a!=Install&&int32_t(millis()-due)<0)continue;
+    if(a!=Install&&a!=SyncNow&&int32_t(millis()-due)<0)continue;
+    if(a==SyncNow){state.busy=true;show("SYNCING","STAR.NEVIP.DEV");}
     if(WiFi.status()==WL_CONNECTED||connect(login))syncDevice(s,a==Install?state.update:0);
     else {state.update=0;show("OFFLINE","WILL RETRY");radioOff();}
+    if(state.busy&&a==SyncNow){state.busy=false;xQueueOverwrite(views,&state);}
     due=millis()+30000;
   }
 }

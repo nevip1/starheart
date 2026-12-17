@@ -22,6 +22,15 @@ jobs:
           ./rt out/
           g++ -O2 -Iinclude -Isrc tools/partial_test.cpp src/eye.cpp -o pt
           ./pt
+      - name: Setup-QR-Codes mit echtem Decoder pruefen
+        run: |
+          pip install opencv-python-headless numpy
+          g++ -O2 -Isrc tools/setup_qr_test.cpp -o qrt
+          python3 tools/qr_decode_check.py ./qrt "https://star.nevip.dev/?link=ABC234" "WIFI:T:WPA;S:STARHEART1A2B;P:0123456789AB;;" "http://192.168.4.1/"
+      - name: Begleiter-Logik testen
+        run: |
+          g++ -O2 -Iinclude -Isrc tools/companion_test.cpp src/eye.cpp -o ct
+          ./ct
       - uses: actions/upload-artifact@v4
         with:
           name: starheart-firmware

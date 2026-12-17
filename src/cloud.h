@@ -1,10 +1,10 @@
 #pragma once
 #include <stdint.h>
 namespace cloud {
-enum Action { None, Setup, Confirm, Cancel, Forget, Install };
+enum Action { None, Setup, Confirm, Cancel, Forget, Install, SyncNow };
 struct Screen {
-  char title[26]="NOT LINKED", line[26]="STAR.NEVIP.DEV", detail[26]="";
-  bool linked=false,portal=false,phone=false,confirm=false,busy=false;
+  char title[26]="NOT LINKED", line[26]="STAR.NEVIP.DEV", detail[48]="";
+  bool linked=false,portal=false,phone=false,confirm=false,busy=false,pairing=false;
   int update=0;
 };
 Screen screen();

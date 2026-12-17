@@ -235,7 +235,7 @@ void leave() {
 }
 static cloud::Screen displayed;
 static bool removing=false;
-static int setupPage=0;
+static int setupPage=0,pairPage=0;
 bool dirty() {
   if(view==View::Cloud){
     auto now=cloud::screen();
@@ -302,18 +302,27 @@ bool gesture(int x,int y,int endX,int endY) {
         else setupPage=setupPage==0?1:0;
         return false;
       }
+      if(displayed.pairing){
+        if(y>=274&&x>=212)cloud::send(cloud::Cancel);
+        else pairPage^=1;
+        return false;
+      }
+      const bool menuRows=displayed.linked&&!removing&&!displayed.confirm;
       if(y>=257){
         if(removing)removing=false;
         else if(displayed.confirm||displayed.portal)cloud::send(cloud::Cancel);
         else view=View::Home;
-      }else if(y>=186&&y<247){
+      }else if(menuRows&&y>=196&&y<252){
+        if(x>=160)removing=true;
+        else cloud::send(cloud::Setup);
+      }else if(menuRows&&y>=128&&y<188){
+        if(displayed.update&&x>=160)cloud::send(cloud::Install);
+        else if(!displayed.update||x<160)cloud::send(cloud::SyncNow);
+      }else if(!menuRows&&y>=186&&y<247){
         if(removing){cloud::send(cloud::Forget);removing=false;}
         else if(displayed.confirm)cloud::send(cloud::Confirm);
-        else if(!displayed.portal){
-          if(displayed.linked&&x>=160)removing=true;
-          else cloud::send(cloud::Setup);
-        }
-      }else if(!removing&&displayed.update&&y>=116&&y<=176)cloud::send(cloud::Install);
+        else if(!displayed.portal)cloud::send(cloud::Setup);
+      }
     }else if(y>=257){view=View::Home;}
     else if(view!=View::Live&&y>=180&&y<247&&x>=35&&x<285){
       request=view==View::Power?Request::Off:Request::Pocket;return true;
@@ -469,26 +478,52 @@ static void paintSetup(const cloud::Screen& s){
   pill(108,276,100,44,Blue);textAt(158,298,setupPage?"WIFI":"NEXT",0);
   pill(212,276,108,44,0x1930);textAt(266,298,"CANCEL",Ink);
 }
+static void paintPairing(const cloud::Screen& s){
+  if(pairPage){
+    textAt(160,28,"LINK YOUR STAR",Ink,3);
+    textAt(160,78,"SIGN IN AT",Quiet);
+    textAt(160,104,"STAR.NEVIP.DEV",0x67FF,3);
+    textAt(160,146,"TAP LINK A STAR",Quiet);
+    textAt(160,174,"ENTER THIS CODE",Quiet);
+    textAt(160,226,s.title,Ink,5);
+  }else{
+    textAt(160,13,"3  SCAN OR ENTER CODE",0x67FF);
+    SetupQR qr;
+    if(qr.encode(s.detail)){
+      rect(49,27,222,222,0xffff);
+      for(int y=0;y<29;y++)for(int x=0;x<29;x++)
+        if(qr.pixels[y][x])rect(73+6*x,51+6*y,6,6,0);
+    }
+    textAt(160,262,s.title,Ink,3);
+  }
+  pill(0,276,208,44,0x1930);textAt(104,298,pairPage?"SHOW QR":"BIG CODE",Ink);
+  pill(212,276,108,44,0x1930);textAt(266,298,"CANCEL",Ink);
+}
 static void paintCloud(){
   auto next=cloud::screen();
+  if(next.pairing&&!displayed.pairing)pairPage=0;
   if(next.portal&&(!displayed.portal||next.phone!=displayed.phone))setupPage=next.phone?1:0;
   displayed=next;
   if(displayed.portal){paintSetup(displayed);return;}
+  if(displayed.pairing){paintPairing(displayed);return;}
   const auto& s=displayed;
   textAt(160,25,removing?"FORGET WIFI":s.title,Ink,3);
   textAt(160,73,removing?"REMOVE LOCAL LINK":s.line,0x67FF);
+  const bool menuRows=s.linked&&!removing&&!s.confirm&&!s.busy;
   if(removing)textAt(160,127,"AND WIFI PASSWORD",Quiet);
-  else if(s.update&&!s.busy){
-    char label[22];snprintf(label,sizeof label,"INSTALL %d",s.update);
-    pill(32,116,256,60,0x57CD);textAt(160,146,label,0);
-  }else textAt(160,128,s.detail,Ink);
+  else textAt(160,menuRows?105:128,s.detail,Ink);
   if(s.busy)return;
-  if(removing||s.confirm||!s.linked){
+  if(menuRows){
+    if(s.update){
+      char label[22];snprintf(label,sizeof label,"INSTALL %d",s.update);
+      pill(10,128,144,60,0x57CD);textAt(82,158,"SYNC",0);
+      pill(166,128,144,60,0x57CD);textAt(238,158,label,0);
+    }else{pill(10,128,300,60,0x57CD);textAt(160,158,"SYNC NOW",0,3);}
+    pill(10,196,144,56,Blue);textAt(82,224,"SET UP",0);
+    pill(166,196,144,56,0x1930);textAt(238,224,"FORGET",0xFAF0);
+  }else if(removing||s.confirm||!s.linked){
     pill(35,186,250,60,removing?0xFAF0:Blue);
     textAt(160,216,removing?"FORGET":s.confirm?"CONFIRM":"SET UP",0,3);
-  }else{
-    pill(10,186,144,60,Blue);textAt(82,216,"SET UP",0);
-    pill(166,186,144,60,0x1930);textAt(238,216,"FORGET",0xFAF0);
   }
   pill(70,262,180,54,0x1949);
   textAt(160,289,(removing||s.portal||s.confirm)?"CANCEL":"BACK",Ink);

@@ -1,13 +1,14 @@
 # Starheart online
 
-This is build 2 for the 1.43 inch ESP32-S3. Upload once by USB using the existing PlatformIO starheart environment. The companion stays offline until you choose Set up. Deploy [starheart-web](https://github.com/nevip1/starheart-web) before pairing.
+This is build 3 for the 1.43 inch ESP32-S3. Upload once by USB using the existing PlatformIO starheart environment. The companion stays offline until you choose Set up. Deploy [starheart-web](https://github.com/nevip1/starheart-web) before pairing.
 
-1. Go to https://star.nevip.dev and create an account. Use your private membership invitation and save your new password. There is no email reset.
-2. Select **Link a star**. Copy the 12-character link code. It expires after ten minutes.
-3. On the star open **Settings → WIFI → SET UP**. Scan **1 JOIN WIFI** with your phone camera. Accept the STARHEART network and stay connected even if you see a no-internet warning. The temporary network has no internet and shuts down after five minutes.
-4. Scan **2 OPEN SETUP** after the display switches. Tap NEXT to switch manually. If scanning fails, MANUAL shows the Wi-Fi name, password and **http://192.168.4.1/** address. Enter the exact 2.4 GHz network name, its password and the link code. Only use the link code here. Keep your membership invite and account password private. Confirm only a matching code on the star within a minute.
-5. Reconnect your phone to the internet and choose **Check connection**. Allow a minute for the first status report. Choose **Get free**, then **Equip** in the store. A local color tap overrides the store until another Equip.
-6. To change networks repeat Set up. To move accounts use **Forget** on the star and **Unlink** in the old account if it still appears there.
+1. Go to https://star.nevip.dev and sign in (or create your account with your private membership invitation and save your password; there is no email reset).
+2. On the star open **Settings → WIFI → SET UP**. Scan **1 JOIN WIFI** with your phone camera and accept the STARHEART network. The setup page then opens by itself (a captive portal). If it doesn't, scan **2 OPEN SETUP**, or tap MANUAL to read the name, password and address. The temporary network has no internet and shuts down after five minutes.
+3. Enter your exact 2.4 GHz home network name and password. That is all you type on the star's own network.
+4. The star joins your Wi-Fi and shows a short **link code** (like `K7M 4QX`) with a QR. Scan that QR with your phone, which is back on normal internet, or open star.nevip.dev, tap **Link a star** and enter the code. The star shows LINKED within a few seconds. The code works for ten minutes and a fresh one appears if it expires.
+5. Choose **Get free**, then **Equip** in the store. A local color tap overrides the store until another Equip.
+6. Use **SYNC NOW** on the star's WIFI screen to check in immediately instead of waiting for the 30 second cycle. The same screen shows which account the star belongs to.
+7. To change networks repeat Set up. To move accounts use **Forget** on the star and **Unlink** in the old account if it still appears there.
 
 Wi-Fi credentials and a device token are in local NVS. A person with physical flash access may extract them. The setup page uses local HTTP inside the temporary password-protected network. The device uses NTP to set system time for HTTPS. The companion RTC remains separately adjustable. Roughly every 30 seconds it sends the current mood, bond, energy, curiosity, eye colors, palette revision and build. Pocket mode pauses future syncs. Unlink on the website deletes the server record and clears the local connection on the next authenticated sync. Forget while offline only clears local credentials. Neither operation erases personality memory.
 
