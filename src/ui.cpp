@@ -37,6 +37,18 @@ static bool inMenu=false, redraw=false, sdReady=false;
 static bool booting=false;
 static BootIntro intro;
 static unsigned item=0;
+enum class View {Home,Detail,Live,Lock,Power};
+static View view=View::Home;
+static Request request=Request::None;
+static unsigned preferred=5;
+static float axis[3],spin;
+static bool motionOK,touchOK;
+void favorite(unsigned color){preferred=color;}
+bool dashboard(){return inMenu&&view==View::Live;}
+void telemetry(bool ok,bool touch,float x,float y,float z,float rate){
+  motionOK=ok;touchOK=touch;axis[0]=x;axis[1]=y;axis[2]=z;spin=rate;redraw=true;
+}
+Request takeRequest(){Request r=request;request=Request::None;return r;}
 void timeResult(bool ok){clockError=!ok;if(ok)field=-1;redraw=true;}
 static void editField(int dir){
   int *values[]={&draft.year,&draft.month,&draft.day,&draft.hour,&draft.minute};
@@ -190,6 +202,7 @@ void calibrationDone(bool saved){guiding=false;result=saved?1:-1;redraw=true;}
 bool enter() {
   guiding=false;result=0;
   if(!alloc()) return false;
+  view=View::Home;request=Request::None;
   inMenu=true; buttonFocus=false; item=0; redraw=true; return true;
 }
 void leave() {
@@ -213,6 +226,7 @@ bool action(Action a) {
   if(field>=0){field=-1;redraw=true;return false;}
   if(guiding){guiding=false;redraw=true;return false;}
   if(a==Action::Back)return true;
+  if(view!=View::Detail){view=View::Detail;focus(0);buttonFocus=true;return false;}
   buttonFocus=true;
   if(a==Action::Next) focus((item+1)%10);
   else switch(item) {
@@ -237,6 +251,20 @@ bool gesture(int x,int y,int endX,int endY) {
   int dx=endX-x,dy=endY-y,page=pages[item];
   x-=Offset;y-=Offset;
   buttonFocus=false;redraw=true;
+  if(view!=View::Detail){
+    if(abs(dx)>28||abs(dy)>28||x<0||x>=320||y<0||y>=320)return false;
+    if(view==View::Home){
+      if(y>=263)return x>=55&&x<265;
+      int tile=(y/87)*3+x*3/320;
+      const unsigned order[]={0,1,7,5,4,3};
+      if(tile<6){view=View::Detail;focus(order[tile]);}
+      else view=tile==6?View::Live:tile==7?View::Lock:View::Power;
+    }else if(y>=257){view=View::Home;}
+    else if(view!=View::Live&&y>=180&&y<247&&x>=35&&x<285){
+      request=view==View::Power?Request::Off:Request::Pocket;return true;
+    }
+    return false;
+  }
   if(guiding){
     guidePoint(x,y);
     if(abs(dx)<30&&abs(dy)<30&&y>=248&&x>=55&&x<=265)guiding=false;
@@ -258,7 +286,10 @@ bool gesture(int x,int y,int endX,int endY) {
     focus(start[(page+direction+6)%6]);return false;
   }
   if(abs(dx)>30 || abs(dy)>30)return false;
-  if(y>=251 && y<=327 && x>=73 && x<=247)return true;
+  if(y>=251&&y<320){
+    if(x>=0&&x<152)view=View::Home;
+    return x>=166&&x<320;
+  }
   if(x<0 || x>=320)return false;
   if(page==0 && y>=167 && y<=240) settings.color=x/64;
   if(page==1) {
@@ -326,8 +357,66 @@ static void paintGuide(){
   textAt(160,235,offline?"CHECK SENSOR":compass.held>0?"HOLD STILL":step?"TURN THE STAR":"FACE SCREEN TO YOU",offline?0xFC88:Blue);
   pill(71,260,178,54,0x1949);textAt(160,287,"CANCEL",Ink);
 }
+static void disc(int x,int y,int r,uint16_t c){pill(x-r,y-r,2*r,2*r,c);}
+static void glyph(int id,int x,int y,uint16_t c,uint16_t bg){
+  auto dot=[&](int a,int b,int r){disc(x+a,y+b,r,c);};
+  switch(id){
+    case 0:for(int d:{-1,1}){dot(12*d,0,11);disc(x+9*d,y,6,bg);}break;
+    case 1:dot(0,0,10);for(int i=0;i<8;i++)dot(17*cosf(i*.7854f),17*sinf(i*.7854f),2);break;
+    case 2:dot(-2,0,16);disc(x+5,y-6,14,bg);dot(12,-7,3);break;
+    case 3:for(int i=-2;i<=2;i++){int h=17-5*abs(i);rect(x+8*i-2,y-h,4,h*2,c);}break;
+    case 4:dot(0,0,17);disc(x,y,14,bg);dot(0,0,5);for(int d:{-1,1}){dot(d*16,0,3);dot(0,d*16,3);}break;
+    case 5:rect(x-13,y-10,26,25,c);rect(x-6,y-16,19,7,c);
+      for(int i=0;i<3;i++)rect(x-3+5*i,y-13,3,10,bg);break;
+    case 6:for(int i=-2;i<=2;i++)dot(i*8,(i*i-2)*4,4);break;
+    case 7:dot(0,-5,12);disc(x,y-5,8,bg);rect(x-15,y-3,30,19,c);disc(x,y+5,3,bg);break;
+    case 8:dot(0,1,16);disc(x,y+1,12,bg);rect(x-7,y-17,14,12,bg);rect(x-2,y-18,4,18,c);break;
+  }
+}
+static void paintHub(){
+  const char *names[]={"EYES","DISPLAY","CLOCK","FEEL","ALIGN","SD CARD","LIVE","POCKET","OFF"};
+  const uint16_t tint[]={0x6D5F,0xFEC9,0xB49F,0x62FF,0x57CD,0xFCF4,0x47F7,0x95BE,0xFAF0};
+  for(int i=0;i<9;i++){
+    int x=53+(i%3)*107,y=27+i/3*87;
+    uint16_t bg=(tint[i]>>3)&0x18E3;
+    disc(x,y,25,bg);glyph(i,x,y,tint[i],bg);
+    textAt(x,y+39,names[i],Ink);
+  }
+  pill(62,267,196,50,0x1930);textAt(160,292,"DONE",Ink);
+}
+static void paintUtility(){
+  bool off=view==View::Power;
+  if(view==View::Live){
+    textAt(160,19,"LIVE MOTION",Ink,3);
+    textAt(80,52,motionOK?"IMU OK":"IMU LOST",motionOK?0x57CD:0xFAF0);
+    textAt(235,52,touchOK?"TOUCH OK":"TOUCH LOST",touchOK?0x57CD:0xFAF0);
+    for(int k=0;k<3;k++){
+      int y=88+k*44;
+      textAt(19,y,k==0?"X":k==1?"Y":"Z",Ink);
+      pill(44,y-6,176,12,0x1949);
+      rect(131,y-11,2,22,Quiet);
+      if(!motionOK)continue;
+      int n=int(fmaxf(-82,fminf(82,axis[k]*70)));
+      disc(132+n,y,8,k==0?Blue:k==1?0x57CD:0xFCF4);
+      char v[14];snprintf(v,sizeof v,"%d",int(fabsf(axis[k])*1000));
+      textAt(270,y,v,Ink);if(axis[k]<0)rect(229,y-1,8,2,Ink);
+    }
+    char info[30];snprintf(info,sizeof info,"MG   SPIN %d DPS",int(fabsf(spin)));
+    textAt(160,228,motionOK?info:"WAITING FOR IMU",Blue);
+  }else{
+    glyph(off?8:7,160,29,off?0xFAF0:Blue,0);
+    textAt(160,81,off?"DEEP SLEEP":"POCKET",Ink,3);
+    textAt(160,122,off?"BOOT TO WAKE":"SWIPE UP TWICE",Quiet);
+    textAt(160,149,off?"OR CYCLE POWER":"OR HOLD BOOT",Ink);
+    pill(35,181,250,62,off?0xFAF0:Blue);
+    textAt(160,212,off?"POWER OFF":"LOCK",0,3);
+  }
+  pill(70,262,180,54,0x1949);textAt(160,289,"BACK",Ink);
+}
 void paintMenu() {
   clear();redraw=false;
+  if(view==View::Home){paintHub();return;}
+  if(view!=View::Detail){paintUtility();return;}
   if(guiding){paintGuide();return;}
   if(field>=0){
     const char *names[]={"YEAR","MONTH","DAY","HOUR","MINUTE"};
@@ -366,6 +455,7 @@ void paintMenu() {
       int x=i*64;
       if(settings.color==i) {pill(x+3,177,58,58,Ink);pill(x+6,180,52,52,0);}
       pill(x+10,184,44,44,colors[i]);
+      if(i==int(preferred))disc(x+32,243,4,0xFEC9);
     }
   } else if(page==1) {
     label("BRIGHTNESS",64,2,item==1?Blue:Ink);choices(91,levels,5,settings.brightness);
@@ -392,8 +482,9 @@ void paintMenu() {
     label(status,130,2,Ink);
     pill(46,170,228,62,0x10E5);textAt(160,201,"RESCAN",Blue,3);
   }
-  pill(77,258,166,60,buttonFocus&&item==9?Blue:0x1949);
-  textAt(160,288,"DONE",buttonFocus&&item==9?0:Ink,3);
+  pill(0,258,151,60,0x10E5);textAt(75,288,"HOME",Ink);
+  pill(166,258,154,60,buttonFocus&&item==9?Blue:0x1949);
+  textAt(243,288,"DONE",buttonFocus&&item==9?0:Ink,3);
   if(buttonFocus && item!=9) {
     int y[]={205,115,214,201,201,115,214,144,212};
     rect(0,y[item]-13,3,26,0xFFFF);

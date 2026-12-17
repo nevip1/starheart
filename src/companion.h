@@ -24,6 +24,26 @@ struct Calendar {
 struct Memories {
   uint32_t version=1,lastEvent=0;
   float bond=0,side=0;
+  uint32_t lastMinute=0,midnight=0;
+  uint8_t hours[24]={},colors[5]={},mood=0,experience=0;
+  unsigned favorite()const{
+    unsigned best=0;
+    for(unsigned i=1;i<5;i++)if(colors[i]>colors[best])best=i;
+    return best;
+  }
+  void count(uint8_t *bins,int size,int i){
+    if(i<0||i>=size)return;
+    if(bins[i]==255)for(int j=0;j<size;j++)bins[j]/=2;
+    bins[i]++;
+  }
+  bool record(const Calendar &c){
+    if(!c.valid())return false;
+    unsigned stamp=((c.year*12+c.month)*32+c.day)*1440+c.hour*60+c.minute;
+    bool reunion=lastMinute&&stamp>lastMinute+179;
+    if(stamp!=lastMinute)count(hours,24,c.hour);
+    lastMinute=stamp;
+    return reunion;
+  }
   bool valid()const{return version==1&&bond>=0&&bond<=1&&fabsf(side)<=1;}
   void cuddle(float x,float quality){
     bond=fminf(1,bond+.024f*quality);

@@ -5,6 +5,10 @@
 // Serielle Befehle (VS Code: Stecker-Symbol "Serial Monitor", 115200 Baud):
 //   t = antippen   s = schütteln   z = müde   i = Sensorwerte   r0..r3 = Drehung testen
 #include <Arduino.h>
+#include <esp_sleep.h>
+#include <driver/rtc_io.h>
+#include <cstring>
+#include <cstddef>
 #include <Wire.h>
 #include <Preferences.h>
 #include <esp_heap_caps.h>
@@ -60,18 +64,22 @@ static void refreshClock(){
   if(localClock::read(c)){eye.clock=c;ui::showClock(c);}
   lastClock=millis();
 }
-static void remember(bool load=false){
+static bool pocket=false;
+static void remember(bool load=false,bool force=false){
   if(!load){
-    if(eye.memory.bond==savedBond.bond&&eye.memory.side==savedBond.side&&eye.memory.lastEvent==savedBond.lastEvent)return;
-    if(millis()-lastSave<30000)return;
+    eye.memory.mood=uint8_t(eye.personality.irritation*255);
+    if(!memcmp(&eye.memory,&savedBond,sizeof savedBond))return;
+    if(!force&&millis()-lastSave<30000)return;
     lastSave=millis();
   }
   Preferences p;
   if(!p.begin("starheart",load))return;
   if(load){
     Memories m;
-    if(p.getBytesLength("bond")==sizeof m){
-      p.getBytes("bond",&m,sizeof m);
+    size_t len=p.getBytesLength("bond");
+    // Earlier versions stored just the first four fields.
+    if(len==sizeof m||len==offsetof(Memories,lastMinute)){
+      p.getBytes("bond",&m,len);
       if(m.valid())eye.memory=savedBond=m;
     }
   }else if(p.putBytes("bond",&eye.memory,sizeof eye.memory)==sizeof eye.memory)savedBond=eye.memory;
@@ -314,9 +322,13 @@ static void cancelRing() {
   ring.filled=0;
   s_prevFull={0,0,465,465};s_force=true;
 }
+static unsigned originalColor;
 static void openMenu() {
   cancelRing();
   if (ui::menu() || !bands[0] || !ui::enter()) return;
+  originalColor=ui::settings.color;
+  unsigned fav=eye.memory.favorite();
+  ui::favorite(eye.memory.colors[fav]?fav:5);
   eye.setTilt(false,0,0);
   eye.poke();
   disp::sleep(false);
@@ -327,7 +339,21 @@ static void applyMenu(bool exit) {
   ui::apply(CFG); eye.configure(CFG);
   disp::setBrightness(CFG.brightness);
   if (exit) {
+    if(originalColor!=ui::settings.color)eye.memory.count(eye.memory.colors,5,ui::settings.color);
     ui::leave();
+    auto request=ui::takeRequest();
+    if(request!=ui::Request::None){
+      remember(false,true);
+      disp::setBrightness(0);disp::sleep(true);
+      if(request==ui::Request::Off&&digitalRead(PIN_BOOT)==HIGH&&
+         esp_sleep_enable_ext0_wakeup((gpio_num_t)PIN_BOOT,0)==ESP_OK){
+        rtc_gpio_pullup_en((gpio_num_t)PIN_BOOT);
+        rtc_gpio_pulldown_dis((gpio_num_t)PIN_BOOT);
+        imu::standby();motor::stop();
+        esp_deep_sleep_start();
+      }
+      pocket=true;return;
+    }
     eye.pack=ui::imported;
     eye.poke();
     resetFace();
@@ -346,6 +372,10 @@ static void handleButton() {
   down=raw;
   if (down) { pressed=now; return; }
   bool hold=now-pressed>=650;
+  if(pocket){
+    if(hold){pocket=false;disp::sleep(false);disp::setBrightness(CFG.brightness);eye.poke();resetFace();}
+    return;
+  }
   if (ui::menu()) menuAction(hold?ui::Action::Select:ui::Action::Next);
   else if (hold) openMenu();
   else eye.poke();
@@ -485,9 +515,10 @@ static void handleImu(float dt) {
   if(event==Body::Rock&&eye.mood()==Mood::AWAKE){eye.forceSleepy();lull=10;}
   if(lull>0&&jerk<.32f&&fabsf(imu::rotation())<95){lull-=dt;return;}
   lull=0;
+  if(eye.mood()==Mood::SLEEP&&jerk>.065f&&jerk<.16f)eye.stir();
   if(eye.mood()==Mood::SLEEP||eye.mood()==Mood::SLEEPY){
     float dx=fx-rx,dy=fy-ry,dz=fz-rz;
-    if(wake.sample(dt,jerk,sqrtf(dx*dx+dy*dy+dz*dz)))eye.poke();
+    if(wake.sample(dt,jerk/(1+.65f*eye.depth()),sqrtf(dx*dx+dy*dy+dz*dz))){eye.contact();eye.poke();}
   }else wake=WakeMotion{};
   if(orientation.sample(fx,fy,fz,dt,jerk)) {
     jolts=Jolts{};
@@ -603,6 +634,7 @@ static void handleSerial() {
 
 // ---------- Start ----------
 void setup() {
+  if(esp_sleep_get_wakeup_cause()==ESP_SLEEP_WAKEUP_EXT0)rtc_gpio_deinit((gpio_num_t)PIN_BOOT);
   Serial.begin(115200);
   delay(300);
   Serial.println("\n*** Starheart startet ***");
@@ -610,7 +642,7 @@ void setup() {
 
   if (!disp::begin()) Serial.println("FEHLER: Display startet nicht");
   Serial.printf("Display-Treiber: %s (ID 0x%02X)\n", disp::panelName(), disp::panelId());
-  ui::init();remember(true);eye.pack=ui::imported;
+  ui::init();remember(true);eye.restore();eye.pack=ui::imported;
   ui::apply(CFG); eye.configure(CFG);
   disp::setBrightness(CFG.brightness);
   pinMode(PIN_BOOT,INPUT_PULLUP);
@@ -672,6 +704,28 @@ void loop() {
   float dt = (now - last) / 1e6f; last = now;
   if (dt > 0.08f) dt = 0.08f;
 
+  if(pocket){
+    handleButton();motor::update();
+    // Two full upward swipes also work with the BOOT key inside a shell.
+    static uint32_t first=0;
+    static int from=-1,to=-1;
+    sensors::service();
+    int16_t x,y;
+    auto state=touch::read(x,y);
+    if(state==touch::State::Down){
+      int lx,ly;physToLog(x,y,lx,ly);
+      if(from<0)from=ly;
+      to=ly;
+    }else{
+      if(pocket&&state==touch::State::Up&&from>330&&to<130){
+        if(first&&millis()-first<2200){
+          pocket=false;disp::sleep(false);disp::setBrightness(CFG.brightness);eye.poke();resetFace();first=0;
+        }else first=millis();
+      }
+      from=-1;
+    }
+    delay(20);return;
+  }
   handleSerial();
   if(millis()-lastClock>=30000)refreshClock();
   if(eye.settled()||eye.mood()==Mood::SLEEP)remember();
@@ -684,6 +738,14 @@ void loop() {
     lastIn = millis();
     sensors::service();
     if (!ui::menu()) handleImu(dIn);
+    else if(ui::dashboard()){
+      static uint32_t lastLive=0;
+      if(millis()-lastLive>=125){
+        lastLive=millis();float x=0,y=0,z=0;
+        bool ok=imu::read(x,y,z);mapAxes(x,y);
+        ui::telemetry(ok,sensors::ready(I2C_TOUCH),x,y,z,imu::rotation());
+      }
+    }
     else if(ui::calibrating()){
       float x=0,y=0,z=0,ux,uy,h;
       bool ok=imu::read(x,y,z);
@@ -696,6 +758,7 @@ void loop() {
       }
     }
     handleTouch();
+    if(pocket){screenOff=false;sleepSince=0;curBright=0;return;}
     Calendar target;
     if(ui::takeTime(target)){
       bool ok=localClock::set(target);
@@ -762,7 +825,7 @@ void loop() {
   now = micros();
   static float cost=15000;
   uint32_t budget=cost<16500?16667:cost<21600?22222:cost<32000?33333:40000;
-  uint32_t frameUs=eye.dreaming()?33333:eye.mood()==Mood::SLEEP&&millis()-sleepSince>1500?100000:
+  uint32_t frameUs=(eye.dreaming()||eye.peeking())?33333:eye.mood()==Mood::SLEEP&&millis()-sleepSince>1500?100000:
     eye.settled()&&!testing?33333:budget;
   if (bands[0] && (int32_t)(now - nextFrame) >= 0) {
     nextFrame=now+frameUs;

@@ -2,7 +2,7 @@
 #include <stdint.h>
 
 // Kleine Bewegungsabläufe statt Videobildern. Die ersten sechs laufen auch im Leerlauf.
-enum class Motion : uint8_t { Wonder, Track, Shy, Roll, Nod, Peek, Excited, Nuzzle, Sad, Anxious, Shiver, Startle, Purr, Melt, ChinLift, Nestle, Tickle, Soothe, Boop, Inspect, SideEye, Glare, Sulky, Dodge, Skip, Rattle, Unsure, Float, Dangle, Invert, HangPeek, Lift, Hello, Land, Settle, Firefly, Drift, Listen, Recall, Doze, Horizon, Sneak, Breathe, Spark, Recharge, Spent, Yoohoo, Hiccup, Sneeze, Snow, Ghost, Fireworks, Valentine, Orbit, Count };
+enum class Motion : uint8_t { Wonder, Track, Shy, Roll, Nod, Peek, Excited, Nuzzle, Sad, Anxious, Shiver, Startle, Purr, Melt, ChinLift, Nestle, Tickle, Soothe, Boop, Inspect, SideEye, Glare, Sulky, Dodge, Skip, Rattle, Unsure, Float, Dangle, Invert, HangPeek, Lift, Hello, Land, Settle, Firefly, Drift, Listen, Recall, Doze, Horizon, Sneak, Breathe, Spark, Recharge, Spent, Yoohoo, Hiccup, Sneeze, Snow, Ghost, Fireworks, Valentine, Orbit, Hide, Daydream, Surprise, Stretch, Knock, Thinking, Suspicious, MeltAway, Peekaboo, Midnight, Count };
 struct Pose { float x=0, y=0, scale=1, upper=0, lower=0; };
 namespace animation {
   struct Key { uint16_t ms; int8_t x, y; uint8_t scale, upper, lower; };
@@ -148,6 +148,16 @@ inline bool sampleMotion(Motion id, float seconds, Pose &pose) {
   static const Key Fireworks[] = {{0,0,0,100,0,0},{410,-55,-80,80,0,0},{580,-55,-80,125,0,10},{1260,62,-88,68,0,0},{1420,62,-88,126,0,16},{1860,0,-40,113,0,23},{2340,0,0,100,0,0}};
   static const Key Valentine[] = {{0,0,0,100,0,0},{450,-58,30,110,8,7},{960,32,20,115,0,16},{1600,0,-12,120,0,42},{2100,0,-10,105,0,20},{2580,0,0,100,0,0}};
   static const Key Orbit[] = {{0,0,0,100,0,0},{200,92,0,95,0,0},{405,0,92,90,0,0},{610,-92,0,85,0,0},{815,0,-92,80,0,0},{1020,92,0,82,0,0},{1220,0,92,90,0,0},{1440,-92,0,95,0,0},{1800,0,-70,106,0,0},{2280,0,0,100,0,0}};
+  static const Key Hide[] = {{0,0,0,100,0,0},{490,0,85,80,22,0},{960,0,80,90,35,0},{1510,55,-85,84,20,0},{1920,-50,-65,93,15,0},{2410,0,-42,110,0,13},{2890,0,0,100,0,0}};
+  static const Key Daydream[] = {{0,0,0,100,0,0},{740,0,-52,115,8,0},{1730,0,-30,120,21,0},{1930,0,0,77,0,0},{2410,0,0,100,0,0}};
+  static const Key Surprise[] = {{0,0,0,100,0,0},{155,0,0,58,0,0},{385,0,-55,114,0,5},{610,0,13,96,0,0},{1020,40,0,109,0,10},{1500,0,0,100,0,0}};
+  static const Key Stretch[] = {{0,0,0,100,0,0},{430,0,40,113,36,13},{1130,0,-88,75,0,27},{1780,0,-84,83,0,25},{2280,0,22,118,22,10},{2760,0,0,100,0,0}};
+  static const Key Knock[] = {{0,0,0,100,0,0},{150,0,-20,82,0,0},{235,0,37,122,15,4},{375,0,-22,82,0,0},{490,0,37,122,15,4},{820,0,0,94,0,0},{1300,0,0,100,0,0}};
+  static const Key Thinking[] = {{0,0,0,100,0,0},{320,0,-50,75,13,0},{1890,0,-50,74,12,0},{2190,0,0,120,0,15},{2670,0,0,100,0,0}};
+  static const Key Suspicious[] = {{0,0,0,100,0,0},{430,0,5,85,41,12},{1040,-97,8,84,39,14},{1360,-97,8,84,39,14},{2100,95,5,90,44,16},{2580,0,0,100,0,0}};
+  static const Key MeltAway[] = {{0,0,0,100,0,0},{500,0,-10,109,9,15},{1640,0,67,118,30,18},{2180,0,72,97,46,16},{2560,0,-40,79,0,0},{3040,0,0,100,0,0}};
+  static const Key Peekaboo[] = {{0,0,0,100,0,0},{310,0,30,95,53,18},{950,-70,-30,85,25,6},{1550,62,-55,88,22,8},{1830,0,0,110,0,23},{2310,0,0,100,0,0}};
+  static const Key Midnight[] = {{0,0,0,100,0,0},{420,-80,-30,80,0,0},{970,0,-90,105,0,16},{1500,80,-30,83,0,0},{2200,0,0,120,0,34},{2680,0,0,100,0,0}};
   static const Clip clips[] = {
     {Wonder, sizeof(Wonder) / sizeof(Key)},
     {Track, sizeof(Track) / sizeof(Key)},
@@ -203,6 +213,16 @@ inline bool sampleMotion(Motion id, float seconds, Pose &pose) {
     {Fireworks,sizeof(Fireworks)/sizeof(Key)},
     {Valentine,sizeof(Valentine)/sizeof(Key)},
     {Orbit,sizeof(Orbit)/sizeof(Key)},
+    {Hide,sizeof(Hide)/sizeof(Key)},
+    {Daydream,sizeof(Daydream)/sizeof(Key)},
+    {Surprise,sizeof(Surprise)/sizeof(Key)},
+    {Stretch,sizeof(Stretch)/sizeof(Key)},
+    {Knock,sizeof(Knock)/sizeof(Key)},
+    {Thinking,sizeof(Thinking)/sizeof(Key)},
+    {Suspicious,sizeof(Suspicious)/sizeof(Key)},
+    {MeltAway,sizeof(MeltAway)/sizeof(Key)},
+    {Peekaboo,sizeof(Peekaboo)/sizeof(Key)},
+    {Midnight,sizeof(Midnight)/sizeof(Key)},
 
   };
   static_assert(sizeof(clips)/sizeof(Clip)==(unsigned)Motion::Count,"Missing clip");

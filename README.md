@@ -51,6 +51,11 @@ Bewegen oder Berühren weckt es auf. Die Zs verschwinden sofort, die Augen öffn
 
 ### Einstellungen und microSD
 
+Das Startmenü zeigt neun Symbole. Mit HOME geht es zur Übersicht, mit DONE zurück zum Gesicht. CLOCK öffnet die Routinen, FEEL die Empfindlichkeit, ALIGN die Kalibrierung. LIVE zeigt den Status von Touch und Bewegungssensor, drei Beschleunigungsachsen in mg und die Drehgeschwindigkeit in Grad pro Sekunde.
+
+- POCKET sperrt die Eingaben und schaltet das Display aus. Zum Entsperren BOOT mindestens 650 ms halten und loslassen oder zweimal innerhalb von 2,2 Sekunden von unten nach oben über das ganze Display streichen.
+- OFF → POWER OFF speichert den Zustand und versetzt den ESP32 in Tiefschlaf. BOOT weckt ihn. Bei reiner USB-Versorgung startet er nach Trennen und Wiederanschließen neu. Mit Akku ist kein automatisches Aufwachen am Ladegerät implementiert. Falls die Weckquelle nicht eingerichtet werden kann, greift die Taschensperre. BOOT sollte im Gehäuse erreichbar bleiben.
+
 Die Einstellungen werden im internen Flash gespeichert, sobald das Menü verlassen wird. Keine SD-Karte notwendig.
 
 - Vom oberen Displayrand nach unten wischen oder 2 Sekunden ruhig halten. Der Fortschrittsring füllt sich ab 240 ms im Uhrzeigersinn und das Menü öffnet automatisch. Loslassen oder Ziehen bricht den Ring ab. Im Menü seitlich wischen oder die Pfeile antippen. Farben und Werte direkt antippen. DONE speichert und schließt.
@@ -80,6 +85,13 @@ Alle 5 Sekunden zeigt die Konsole die Anzahl tatsächlich gezeichneter Bilder, Z
 - Mit dem Display nach unten abgelegt schaltet der Stern nach einer Ruhephase das Panel ab. Falls das bereits mit dem Display nach oben passiert, unter ROUTINES die Option FLIP Z umstellen.
 - Die Augen wandern alle 47 Sekunden um wenige Pixel. Die Firmware passt die Bildrate an die gemessene Zeichenzeit an und lässt die Pupillen über gedämpfte Federn vor der Augenform reagieren.
 
+### Mit der Zeit
+
+- Nach drei Stunden ohne Kontakt gibt es eine Begrüßung. Die Uhr merkt sich typische Spielstunden, bei häufigen Besuchen lauscht der Stern öfter. Ein goldener Punkt markiert die am häufigsten gewählte Augenfarbe. Die Auswertung bleibt lokal.
+- Wiederholte Streicheleinheiten auf derselben Seite lösen einen eifersüchtigen Blick aus. Mit wachsender Bindung gibt es Herzen und längere Schnurrreaktionen. Zweimal tippen lässt ihn zurückklopfen.
+- Der Schlaf wird über drei Minuten tiefer. Leichte Bewegung kann anfangs einen kurzen Blick auslösen. Bei wiederholtem Wecken stellt er sich schlafend, morgens streckt er sich. Träume greifen Streicheln oder Schütteln auf. Um Mitternacht gibt es einen Blick zum Himmel oder eine Traumreaktion. Ein abgeschaltetes Display bleibt dunkel.
+- Alle lokalen Tests im Projektordner mit einem C++17-Compiler ausführen, zum Beispiel `g++ -std=c++17 -O2 -Isrc -Iinclude tools/routine_test.cpp src/eye.cpp -o /tmp/routine && /tmp/routine`.
+
 ### Eigene SD-Animation
 
 Die Datei [eyes.txt](sd/eyes.txt) ins Hauptverzeichnis der FAT32-Karte kopieren. SD CARD öffnen, auf CLIP LOADED achten und mit DONE zurückgehen. Der letzte gültige Clip wird im Flash gespeichert, erscheint gelegentlich im Leerlauf und lässt sich mit `P` testen. SESSION ONLY bedeutet, dass der Import nur bis zum Neustart gilt. Ein ungültiger Clip ersetzt den bisherigen nicht.
@@ -90,11 +102,11 @@ Zum Testen im Serial Monitor dienen `O` für Kreise, `R` für Niesen, `Y` für A
 
 ### Reaktionen
 
-Die Firmware hat 54 Bewegungsabläufe. Der Browser-Simulator zeigt weiterhin die ursprünglichen zwölf. Die Großbuchstaben A bis L testen sie direkt, Gesten wählen situationsabhängig aus mehreren Abläufen.
+Die Firmware hat 64 Bewegungsabläufe. Der Browser-Simulator zeigt weiterhin die ursprünglichen zwölf. Die Großbuchstaben A bis L testen sie direkt, Gesten wählen situationsabhängig aus mehreren Abläufen.
 
 - Mindestens 260 ms horizontal mit einem Richtungswechsel streicheln. Die Augen folgen dem Finger und schließen sich bei wiederholten Strichen langsam zu weichen, flachen Ovalen. Nur Bewegung zählt. Kurze Pausen bleiben erhalten. Nach dem Loslassen entspannt sich der Stern noch bis zu 1,44 Sekunden und öffnet langsam wieder die Augen. Mehrfaches Tippen kann nerven, Streicheln beruhigt. Langes Halten unter zwei Sekunden löst eine ruhige Variante aus.
 - Vier Varianten zum Einschlafen (8 Sekunden). Im Schlaf träumt der Stern alle 50–70 Sekunden für knapp fünf Sekunden. Sechs Varianten ohne direkte Wiederholung. Mit `z` einschlafen lassen und nach neun Sekunden mit `j` einen Traum testen. Berühren weckt ihn sofort.
-- Vertrauen, Energie, Neugier und Gereiztheit verändern sich während einer Sitzung. Neustart setzt sie zurück. Die letzten drei Bewegungen werden bei der Auswahl nach Möglichkeit übersprungen. Automatische Blicke setzen den Schlaf-Timer nicht zurück.
+- Vertrauen, Energie, Neugier und Gereiztheit verändern sich während einer Sitzung. Die zuletzt gespeicherte Gereiztheit bleibt beim Neustart erhalten. Energie und Neugier starten neu, Vertrauen wächst mit der Bindung. Die letzten drei Bewegungen werden bei der Auswahl nach Möglichkeit übersprungen. Automatische Blicke setzen den Schlaf-Timer nicht zurück.
 - Sanftes Schütteln braucht drei abwechselnde Impulse und eine kurze Pause. Zum Hochheben zuerst mindestens 1,3 Sekunden flach liegen lassen, dann aufrichten und kurz ruhig halten. Beim Zurücklegen ebenfalls kurz warten. Die Erkennung nutzt Lagewechsel und kann ein Anheben ohne Drehung übersehen. Bei anhaltender Bewegung zählen nur drei starke Impulse mit zwei schnellen Richtungswechseln als Schütteln.
 - Schon während des Starts den Stern zuerst etwa eine Sekunde aufrecht halten (USB-C unten). Die erste stabile senkrechte Lage wird für diese Sitzung als oben gelernt. Dann mit dem Display zu dir um 180° drehen und mindestens 0,4 Sekunden halten. Flach auf dem Tisch wird keine Richtung gelernt. Wenn die falsche Richtung gelernt wurde, im Serial Monitor `k` senden und wieder aufrecht halten. Nach `Upright saved` bleibt diese Kalibrierung auch nach einem Neustart erhalten. `i` zeigt `Upright ready`, die Achse und `inverted`.
 - Serial Monitor: `p` Streicheln, `t` Tippen, `g` sanftes Schütteln, `u` kopfüber, `l` Hochheben, `i` Zustände. `c` Laden, `v` niedriger Akku, `x` Normalbetrieb simulieren die Stromversorgung. Automatische Meldungen erst nach Anbindung einer echten Lade- und Akkumessung über `Eye::power(charging,low)`. Keine Spannungen oder Ladestände werden geschätzt.

@@ -33,3 +33,6 @@ bool read(Calendar &c);
 bool set(const Calendar &c);
 }
 namespace imu {float rotation();}
+
+namespace imu {void standby();}
+namespace motor {void stop();}

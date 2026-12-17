@@ -216,3 +216,11 @@ bool set(const Calendar &c){
   return Wire.endTransmission()==0;
 }
 }
+
+void imu::standby(){if(sensors::ready(I2C_IMU))i2cWrite(I2C_IMU,0x08,0);}
+void motor::stop(){
+#if MOTOR_ENABLED
+  ledcWrite(PIN_MOTOR,0);
+#endif
+  s_on=false;
+}

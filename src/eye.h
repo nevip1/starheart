@@ -23,7 +23,11 @@ public:
   Memories memory;
   Calendar clock;
   Pack pack;
-  void contact(){quiet_=0;asked_=false;}
+  void contact();
+  void stir();
+  float depth()const{return st_==Mood::SLEEP?rest::curve(stT_/180):0;}
+  bool peeking()const{return peek_>0;}
+  void restore(){personality.irritation=memory.mood/255.f;}
   void petEnd(float side,float speed);
   void pokeSide(int side);
   void circle(int direction);
@@ -89,6 +93,9 @@ public:
 
 private:
   void setMood(Mood m);
+  float orbitY_=0,apart_=0,peek_=0,peekCool_=0,away_=0;
+  int lastPet_=0,repeats_=0;
+  bool reunion_=false;
   Spring outerX_,outerY_,pupilX_,pupilY_;
   bool custom_=false,asked_=false,near_=false;
   float quiet_=0,rare_=80,wakeDebt_=0,grump_=0,wink_=0,winkTime_=0,shiftTime_=0;
