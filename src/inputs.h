@@ -26,3 +26,10 @@ void buzz(uint16_t ms, uint8_t strength = 200);   // kurz vibrieren
 void update();                                     // in loop() aufrufen
 }
 
+
+struct Calendar;
+namespace localClock {
+bool read(Calendar &c);
+bool set(const Calendar &c);
+}
+namespace imu {float rotation();}

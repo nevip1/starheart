@@ -2,7 +2,7 @@
 #include <stdint.h>
 
 // Kleine Bewegungsabläufe statt Videobildern. Die ersten sechs laufen auch im Leerlauf.
-enum class Motion : uint8_t { Wonder, Track, Shy, Roll, Nod, Peek, Excited, Nuzzle, Sad, Anxious, Shiver, Startle, Purr, Melt, ChinLift, Nestle, Tickle, Soothe, Boop, Inspect, SideEye, Glare, Sulky, Dodge, Skip, Rattle, Unsure, Float, Dangle, Invert, HangPeek, Lift, Hello, Land, Settle, Firefly, Drift, Listen, Recall, Doze, Horizon, Sneak, Breathe, Spark, Recharge, Spent, Count };
+enum class Motion : uint8_t { Wonder, Track, Shy, Roll, Nod, Peek, Excited, Nuzzle, Sad, Anxious, Shiver, Startle, Purr, Melt, ChinLift, Nestle, Tickle, Soothe, Boop, Inspect, SideEye, Glare, Sulky, Dodge, Skip, Rattle, Unsure, Float, Dangle, Invert, HangPeek, Lift, Hello, Land, Settle, Firefly, Drift, Listen, Recall, Doze, Horizon, Sneak, Breathe, Spark, Recharge, Spent, Yoohoo, Hiccup, Sneeze, Snow, Ghost, Fireworks, Valentine, Orbit, Count };
 struct Pose { float x=0, y=0, scale=1, upper=0, lower=0; };
 namespace animation {
   struct Key { uint16_t ms; int8_t x, y; uint8_t scale, upper, lower; };
@@ -140,6 +140,14 @@ inline bool sampleMotion(Motion id, float seconds, Pose &pose) {
   static const Key Spark[] = {{0,0,0,100,0,0},{130,0,24,75,9,0},{370,0,-75,120,0,37},{600,0,18,93,0,0},{840,0,-50,117,0,27},{1380,0,0,100,0,0}};
   static const Key Recharge[] = {{0,0,0,100,0,0},{520,0,52,105,38,0},{1140,0,-48,120,0,33},{1590,0,-48,120,0,33},{2140,0,0,100,0,0}};
   static const Key Spent[] = {{0,0,0,100,0,0},{510,-33,48,108,35,0},{1230,-33,65,115,51,0},{1460,0,4,98,23,0},{2010,0,56,113,43,0},{2790,0,0,100,0,0}};
+  static const Key Yoohoo[] = {{0,0,0,100,0,0},{180,-62,-30,82,5,0},{420,48,-46,115,0,20},{610,48,-46,95,0,0},{810,48,-46,118,0,23},{1550,0,0,110,0,12},{2030,0,0,100,0,0}};
+  static const Key Hiccup[] = {{0,0,0,100,0,0},{410,15,28,105,19,0},{500,14,-85,64,0,25},{680,0,6,109,0,0},{1310,0,0,100,0,0},{1410,-15,-90,65,0,27},{1600,-30,10,110,0,0},{2080,0,0,100,0,0}};
+  static const Key Sneeze[] = {{0,0,0,100,0,0},{600,0,-38,119,23,19},{940,0,-62,122,32,14},{1090,0,88,68,57,24},{1300,0,-45,72,0,0},{2010,55,0,102,18,0},{2490,0,0,100,0,0}};
+  static const Key Snow[] = {{0,0,0,100,0,0},{380,65,-89,76,0,0},{945,22,-34,94,0,0},{1500,47,25,109,0,0},{2070,-18,75,118,4,0},{2310,0,55,80,0,33},{2790,0,0,100,0,0}};
+  static const Key Ghost[] = {{0,0,0,100,0,0},{400,91,5,86,24,0},{900,-88,3,83,22,0},{1090,0,-18,55,0,0},{1490,0,50,80,58,5},{2140,60,-14,109,24,0},{2620,0,0,100,0,0}};
+  static const Key Fireworks[] = {{0,0,0,100,0,0},{410,-55,-80,80,0,0},{580,-55,-80,125,0,10},{1260,62,-88,68,0,0},{1420,62,-88,126,0,16},{1860,0,-40,113,0,23},{2340,0,0,100,0,0}};
+  static const Key Valentine[] = {{0,0,0,100,0,0},{450,-58,30,110,8,7},{960,32,20,115,0,16},{1600,0,-12,120,0,42},{2100,0,-10,105,0,20},{2580,0,0,100,0,0}};
+  static const Key Orbit[] = {{0,0,0,100,0,0},{200,92,0,95,0,0},{405,0,92,90,0,0},{610,-92,0,85,0,0},{815,0,-92,80,0,0},{1020,92,0,82,0,0},{1220,0,92,90,0,0},{1440,-92,0,95,0,0},{1800,0,-70,106,0,0},{2280,0,0,100,0,0}};
   static const Clip clips[] = {
     {Wonder, sizeof(Wonder) / sizeof(Key)},
     {Track, sizeof(Track) / sizeof(Key)},
@@ -187,6 +195,14 @@ inline bool sampleMotion(Motion id, float seconds, Pose &pose) {
     {Spark,sizeof(Spark)/sizeof(Key)},
     {Recharge,sizeof(Recharge)/sizeof(Key)},
     {Spent,sizeof(Spent)/sizeof(Key)},
+    {Yoohoo,sizeof(Yoohoo)/sizeof(Key)},
+    {Hiccup,sizeof(Hiccup)/sizeof(Key)},
+    {Sneeze,sizeof(Sneeze)/sizeof(Key)},
+    {Snow,sizeof(Snow)/sizeof(Key)},
+    {Ghost,sizeof(Ghost)/sizeof(Key)},
+    {Fireworks,sizeof(Fireworks)/sizeof(Key)},
+    {Valentine,sizeof(Valentine)/sizeof(Key)},
+    {Orbit,sizeof(Orbit)/sizeof(Key)},
 
   };
   static_assert(sizeof(clips)/sizeof(Clip)==(unsigned)Motion::Count,"Missing clip");

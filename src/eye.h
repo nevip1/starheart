@@ -4,6 +4,8 @@
 #include <stdint.h>
 #include "eye_config.h"
 #include "personality.h"
+#include "companion.h"
+#include "pack.h"
 #include "sleep_motion.h"
 
 enum class Mood : uint8_t { AWAKE, LOVE, SHAKE, DIZZY, MAD, SLEEPY, SLEEP };
@@ -18,6 +20,17 @@ public:
 
   // Eingaben (Koordinaten im Augen-Bild, 0..465; Neigung -1..1)
   Personality personality;
+  Memories memory;
+  Calendar clock;
+  Pack pack;
+  void contact(){quiet_=0;asked_=false;}
+  void petEnd(float side,float speed);
+  void pokeSide(int side);
+  void circle(int direction);
+  void visit(bool present);
+  bool settled()const{return st_==Mood::AWAKE&&motion_==Motion::Count&&!tiltOn_&&petLevel_==0&&woozy_==0&&!waking_&&!looking_&&wink_==0;}
+  Motion current()const{return motion_;}
+  void playPack(){if(pack.count){react(Motion::Track);custom_=true;mirror_=1;tempo_=1;}}
   void respond(Cue cue);
   void power(bool charging,bool low);
   void stroke(float pixels);
@@ -25,7 +38,7 @@ public:
   float comfort() const { return petLevel_; }
   void tap();                    // antippen -> verliebt
   void react(Motion motion);
-  void cancelMotion() { motion_ = Motion::Count; nextAct_ = 6; }
+  void cancelMotion() { custom_=false; motion_ = Motion::Count; nextAct_ = 6; }
   void dizzy();
   void hanging(){hangSignal_=.16f;}
   float woozy() const {return woozy_;}
@@ -33,6 +46,7 @@ public:
   void poke();                   // irgendeine Bewegung/Berührung: weckt auf
   void driveShake(float strength);
   void forceSleepy();
+  void hide(){setMood(Mood::SLEEP);}
   void dreamNow();
   bool dreaming() const { return st_==Mood::SLEEP && dreamT_<4.8f; }
   unsigned dreamStyle() const {return dreamStyle_;}
@@ -75,6 +89,10 @@ public:
 
 private:
   void setMood(Mood m);
+  Spring outerX_,outerY_,pupilX_,pupilY_;
+  bool custom_=false,asked_=false,near_=false;
+  float quiet_=0,rare_=80,wakeDebt_=0,grump_=0,wink_=0,winkTime_=0,shiftTime_=0;
+  int winkSide_=0,shift_=0;
   float petTarget_=0, petLevel_=0, tempo_=1, mirror_=1, protect_=0;
   float petGrace_=0, petPhase_=0, close_=0, bob_=0;
   float leanX_=0,leanY_=0;

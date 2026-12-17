@@ -71,9 +71,26 @@ Beim Start wählt die Firmware eine von vier nev:3-Varianten mit unterschiedlich
 
 Alle 5 Sekunden zeigt die Konsole die Anzahl tatsächlich gezeichneter Bilder, Zeichenzeit, Übertragungszeit und verpasste Zeitbudgets. Im Wachzustand sind 60 Bilder/s das Ziel. Bei Stillstand werden keine Bilder übertragen. Mit `b` läuft ein sechssekündiger Blicktest. Dabei den Stern ruhig halten.
 
+### Alltag und Uhr
+
+- Unter ROUTINES auf SET CLOCK oder die Uhrzeit tippen. Mit Plus und Minus Jahr, Monat, Tag, Stunde und Minute einstellen, NEXT und am Ende SAVE wählen. Alternativ im Serial Monitor `TYYYYMMDDhhmm` als eine Nachricht senden. Die Uhr läuft in Ortszeit, Sommerzeit bei Bedarf manuell korrigieren. Ohne gültige Uhr entfallen Nachtmodus und Kalenderereignisse.
+- Von 22 bis 7 Uhr schläft der Stern lieber und bittet nicht um Aufmerksamkeit. Wiederholtes Wecken innerhalb von 110 Sekunden macht ihn mürrisch. Am 14. Februar, 31. Oktober, 24.–26. Dezember und zum Jahreswechsel gibt es kurze Animationen im Leerlauf.
+- SENSORS stellt Schütteln und Streicheln getrennt ein. Ein Auge antippen, einen Kreis ziehen oder mehrfach langsam über eine Seite streicheln. Schnelle Striche kitzeln. Bindung, bevorzugte Seite und letzter Feiertag werden bei Änderungen in Ruhe gespeichert, frühestens nach 30 Sekunden und höchstens alle 30 Sekunden. Direktes Ausschalten kann die jüngste Änderung verlieren.
+- ROCK TO SLEEP ist zunächst aus. Erst 1,5 Sekunden still halten, dann langsam wie ein Pendel bewegen. Sechs Richtungswechsel mit jeweils 0,62 bis 1,65 Sekunden Abstand. Beim Tragen ausgeschaltet lassen. Schnelles Drehen um die Displayachse macht den Stern schwindelig.
+- Mit dem Display nach unten abgelegt schaltet der Stern nach einer Ruhephase das Panel ab. Falls das bereits mit dem Display nach oben passiert, unter ROUTINES die Option FLIP Z umstellen.
+- Die Augen wandern alle 47 Sekunden um wenige Pixel. Die Firmware passt die Bildrate an die gemessene Zeichenzeit an und lässt die Pupillen über gedämpfte Federn vor der Augenform reagieren.
+
+### Eigene SD-Animation
+
+Die Datei [eyes.txt](sd/eyes.txt) ins Hauptverzeichnis der FAT32-Karte kopieren. SD CARD öffnen, auf CLIP LOADED achten und mit DONE zurückgehen. Der letzte gültige Clip wird im Flash gespeichert, erscheint gelegentlich im Leerlauf und lässt sich mit `P` testen. SESSION ONLY bedeutet, dass der Import nur bis zum Neustart gilt. Ein ungültiger Clip ersetzt den bisherigen nicht.
+
+Erste Zeile `STARHEART1`, dann 3 bis 48 Zeilen mit sechs Ganzzahlen je Zeile im Format `ms,x,y,Größe,Oberlid,Unterlid`. Beginn bei 0 ms, mindestens 50 ms Abstand, maximal 12000 ms. Blick jeweils −100 bis 100, Größe 55 bis 125, Oberlid 0 bis 80, Unterlid 0 bis 50, beide zusammen höchstens 90. Die Karte enthält nur Daten. WLAN, Konten und drahtlose Updates sind nicht aktiv.
+
+Zum Testen im Serial Monitor dienen `O` für Kreise, `R` für Niesen, `Y` für Aufmerksamkeit und `N` / `Q` für den späteren Anwesenheitssensor. Der Sensor ist noch nicht angebunden.
+
 ### Reaktionen
 
-Die Firmware hat 46 Bewegungsabläufe. Der Browser-Simulator zeigt weiterhin die ursprünglichen zwölf. Die Großbuchstaben A bis L testen sie direkt, Gesten wählen situationsabhängig aus mehreren Abläufen.
+Die Firmware hat 54 Bewegungsabläufe. Der Browser-Simulator zeigt weiterhin die ursprünglichen zwölf. Die Großbuchstaben A bis L testen sie direkt, Gesten wählen situationsabhängig aus mehreren Abläufen.
 
 - Mindestens 260 ms horizontal mit einem Richtungswechsel streicheln. Die Augen folgen dem Finger und schließen sich bei wiederholten Strichen langsam zu weichen, flachen Ovalen. Nur Bewegung zählt. Kurze Pausen bleiben erhalten. Nach dem Loslassen entspannt sich der Stern noch bis zu 1,44 Sekunden und öffnet langsam wieder die Augen. Mehrfaches Tippen kann nerven, Streicheln beruhigt. Langes Halten unter zwei Sekunden löst eine ruhige Variante aus.
 - Vier Varianten zum Einschlafen (8 Sekunden). Im Schlaf träumt der Stern alle 50–70 Sekunden für knapp fünf Sekunden. Sechs Varianten ohne direkte Wiederholung. Mit `z` einschlafen lassen und nach neun Sekunden mit `j` einen Traum testen. Berühren weckt ihn sofort.

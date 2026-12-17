@@ -52,6 +52,31 @@ static bool storeUpright(){
 
 static EyeConfig CFG;
 static Eye eye(CFG);
+static Body body;
+static Memories savedBond;
+static uint32_t lastClock=0,lastSave=0;
+static void refreshClock(){
+  Calendar c;
+  if(localClock::read(c)){eye.clock=c;ui::showClock(c);}
+  lastClock=millis();
+}
+static void remember(bool load=false){
+  if(!load){
+    if(eye.memory.bond==savedBond.bond&&eye.memory.side==savedBond.side&&eye.memory.lastEvent==savedBond.lastEvent)return;
+    if(millis()-lastSave<30000)return;
+    lastSave=millis();
+  }
+  Preferences p;
+  if(!p.begin("starheart",load))return;
+  if(load){
+    Memories m;
+    if(p.getBytesLength("bond")==sizeof m){
+      p.getBytes("bond",&m,sizeof m);
+      if(m.valid())eye.memory=savedBond=m;
+    }
+  }else if(p.putBytes("bond",&eye.memory,sizeof eye.memory)==sizeof eye.memory)savedBond=eye.memory;
+  p.end();
+}
 static uint8_t rot = SCREEN_ROTATION;
 // Zwei Streifen im internen RAM, auch bei gedrehtem Display.
 static constexpr int BAND_PIXELS = 8192;
@@ -303,6 +328,7 @@ static void applyMenu(bool exit) {
   disp::setBrightness(CFG.brightness);
   if (exit) {
     ui::leave();
+    eye.pack=ui::imported;
     eye.poke();
     resetFace();
   }
@@ -330,6 +356,7 @@ static void handleTouch() {
   static int16_t sx, sy, startY, endY, lastX;
   static uint32_t t0, lastTap;
   static int travel,turns,anchor,dir;
+  static Trace trace;
   int16_t x, y;
   touch::State state = touch::read(x,y);
   touching=state==touch::State::Down;
@@ -361,11 +388,13 @@ static void handleTouch() {
   if (state == touch::State::Down) {
     int lx, ly; physToLog(x, y, lx, ly);
     if (!down) {
+      trace=Trace{};eye.contact();
       down = true; dragged = false; sx = x; sy = y; t0 = millis();
       startY = endY = ly; lastX = anchor = lx; travel = turns = dir = 0;
       wasAsleep = eye.mood() == Mood::SLEEP;   // aus dem Schlaf: erst nur aufwachen
       eye.poke();
     }
+    trace.point(lx,ly);
     int stepX=abs(lx-lastX);
     endY=ly;travel+=stepX;lastX=lx;
     if(abs(lx-anchor)>42) {
@@ -384,7 +413,7 @@ static void handleTouch() {
       float gx = (lx - 233) / 170.0f, gy = (ly - 233) / 170.0f, m = sqrtf(gx * gx + gy * gy);
       if (m > 1) { gx /= m; gy /= m; }
       if (eye.mood() == Mood::AWAKE) eye.cancelMotion();
-      if(turns && millis()-t0>180 && stepX>=3) eye.stroke(stepX);
+      if(turns && millis()-t0>180 && stepX>=3) eye.stroke(stepX*ui::gain(2));
       eye.setTilt(true, gx, gy);
       eye.poke();
     }
@@ -393,12 +422,13 @@ static void handleTouch() {
     eye.setTilt(false, 0, 0);
     if (wasAsleep) return;
     uint32_t now = millis(), held = now-t0;
-    if ((!dragged && held >= HoldRing::Hold) || (startY<66 && endY-startY>105)) { lastTap=0; openMenu(); }
+    if(dragged&&trace.circle()){eye.circle(trace.winding>0?1:-1);lastTap=0;}
+    else if ((!dragged && held >= HoldRing::Hold) || (startY<66 && endY-startY>105)) { lastTap=0; openMenu(); }
     else if (!dragged && held >= 700) eye.respond(Cue::Hold);
     else if (!dragged) {
       if (lastTap && now-lastTap < 380) { eye.respond(Cue::Double); lastTap = 0; }
-      else { eye.respond(Cue::Poke); lastTap = now; }
-    } else if (turns && travel>135 && held>260) eye.finishPet();
+      else { eye.pokeSide(abs(lastX-233)>33&&abs(startY-230)<116?(lastX<233?-1:1):0); lastTap = now; }
+    } else if (turns && travel>135 && held>260) eye.petEnd(trace.side(),1000.f*trace.length/held);
     else if (held < 650 && endY-startY > 155) eye.respond(Cue::Down);
     else if (held < 650 && startY-endY > 155) eye.respond(Cue::Up);
     else if (held < 450 && travel > 195) eye.respond(Cue::Across);
@@ -423,6 +453,7 @@ static void mapAxes(float &ax,float &ay){
 }
 static void handleImu(float dt) {
   static WakeMotion wake;
+  static float lull=0;
   static bool init = false;
   static float fx, fy, fz, rx, ry, rz;      // fx = schnell geglättet, rx = Ruhelage (langsam)
   float ax, ay, az;
@@ -430,7 +461,7 @@ static void handleImu(float dt) {
   if (touching || !imu::read(ax, ay, az)) {
     handling=Handling{};
     if (tilting && !touching) eye.setTilt(false,0,0);
-    wake=WakeMotion{};
+    wake=WakeMotion{};body=Body{};lull=0;
     tilting = init = false;
     jolts = Jolts{};
     return;
@@ -446,6 +477,14 @@ static void handleImu(float dt) {
   rx += (fx - rx) * kr; ry += (fy - ry) * kr; rz += (fz - rz) * kr;
 
   uint32_t now = millis();
+  auto event=body.sample(dt,(ui::settings.reserved&32)?-fz:fz,jerk,imu::rotation(),ui::rocking());
+  if(event==Body::Hide){eye.setTilt(false,0,0);eye.hide();jolts=Jolts{};return;}
+  if(event==Body::Reveal){eye.poke();eye.react(Motion::Peek);return;}
+  if(body.hidden)return;
+  if(event==Body::Whirl){eye.contact();eye.dizzy();jolts=Jolts{};return;}
+  if(event==Body::Rock&&eye.mood()==Mood::AWAKE){eye.forceSleepy();lull=10;}
+  if(lull>0&&jerk<.32f&&fabsf(imu::rotation())<95){lull-=dt;return;}
+  lull=0;
   if(eye.mood()==Mood::SLEEP||eye.mood()==Mood::SLEEPY){
     float dx=fx-rx,dy=fy-ry,dz=fz-rz;
     if(wake.sample(dt,jerk,sqrtf(dx*dx+dy*dy+dz*dz)))eye.poke();
@@ -460,10 +499,12 @@ static void handleImu(float dt) {
     return;
   }
   float vertical=orientation.ready?-(orientation.ux*fx+orientation.uy*fy):0;
-  Cue detected=handling.update(dt,vertical,fz,jerk,jx,jy);
+  float gain=ui::gain(0);
+  Cue detected=handling.update(dt,vertical,fz,jerk,jx*gain,jy*gain);
+  if(detected==Cue::Lift||detected==Cue::Gentle)eye.contact();
   if(detected!=Cue::Count)eye.respond(detected);
   if (jerk > maxJerk) maxJerk = jerk;
-  unsigned n = jolts.update(now,jerk,eye.mood()==Mood::SHAKE,jx,jy,jz,handling.wear>0);
+  unsigned n = jolts.update(now,jerk*gain,eye.mood()==Mood::SHAKE,jx*gain,jy*gain,jz*gain,handling.wear>0);
   if (n == 3) {
     ++shakeCount;
     eye.shake((jolts.strength()-.9f)/2.1f);
@@ -501,6 +542,19 @@ static void handleSerial() {
   static char last = 0;
   while (Serial.available()) {
     char c = Serial.read();
+    static char stamp[13];static int digits=-1;
+    if(c=='T'){digits=0;continue;}
+    if(digits>=0){
+      if(c<'0'||c>'9'){digits=-1;continue;}
+      stamp[digits++]=c;
+      if(digits==12){
+        digits=-1;Calendar v;
+        if(sscanf(stamp,"%4d%2d%2d%2d%2d",&v.year,&v.month,&v.day,&v.hour,&v.minute)==5&&localClock::set(v)){
+          refreshClock();Serial.println("RTC written");
+        }else Serial.println("RTC error");
+      }
+      continue;
+    }
     if (c=='m') { if(ui::menu()) menuAction(ui::Action::Back); else openMenu(); }
     else if(ui::menu()) { if(c=='n') menuAction(ui::Action::Next); else if(c=='+') menuAction(ui::Action::Select); }
     else if (last == 'r' && c >= '0' && c <= '3') {
@@ -511,6 +565,12 @@ static void handleSerial() {
       testing = true; testStart = millis(); testFrames = testSlow = 0;
       eye.react(Motion::Count);
     }
+    else if(c=='P')eye.playPack();
+    else if(c=='O')eye.circle(1);
+    else if(c=='R')eye.react(Motion::Sneeze);
+    else if(c=='Y')eye.react(Motion::Yoohoo);
+    else if(c=='N')eye.visit(true);
+    else if(c=='Q')eye.visit(false);
     else if (c == 't') eye.respond(Cue::Poke);
     else if (c == 'p') eye.respond(Cue::Pet);
     else if (c == 'g') eye.respond(Cue::Gentle);
@@ -526,6 +586,8 @@ static void handleSerial() {
     else if (c == 'z') eye.forceSleepy();
     else if (c == 'i') {
       sensors::report();
+      auto &d=eye.clock;
+      Serial.printf("Clock %04d-%02d-%02d %02d:%02d | bond %.2f side %.2f | gyro %.1f dps\n",d.year,d.month,d.day,d.hour,d.minute,eye.memory.bond,eye.memory.side,imu::rotation());
       Serial.printf("Upright ready=%d axis %.2f %.2f\n",orientation.ready,orientation.ux,orientation.uy);
       auto &p=eye.personality;
       Serial.printf("trust %.2f energy %.2f curiosity %.2f irritation %.2f wear %.1f inverted %d\n",
@@ -548,7 +610,7 @@ void setup() {
 
   if (!disp::begin()) Serial.println("FEHLER: Display startet nicht");
   Serial.printf("Display-Treiber: %s (ID 0x%02X)\n", disp::panelName(), disp::panelId());
-  ui::init();
+  ui::init();remember(true);eye.pack=ui::imported;
   ui::apply(CFG); eye.configure(CFG);
   disp::setBrightness(CFG.brightness);
   pinMode(PIN_BOOT,INPUT_PULLUP);
@@ -564,7 +626,7 @@ void setup() {
       xTaskCreatePinnedToCore(workerTask, "render", 4096, nullptr, 5, nullptr, 0) == pdPASS;
   Serial.printf("Streifenpuffer: %s, Drehung r%d\n", parallel ? "parallel" : "einfach", rot);
   loadUpright();
-  sensors::begin();
+  sensors::begin();refreshClock();
   motor::begin();
   Serial.printf("Touch: %s | Bewegungssensor: %s | PSRAM frei: %u kB\n",
                 sensors::ready(I2C_TOUCH) ? "ok" : "FEHLT", sensors::ready(I2C_IMU) ? "ok" : "FEHLT", (unsigned)(ESP.getFreePsram() / 1024));
@@ -611,6 +673,8 @@ void loop() {
   if (dt > 0.08f) dt = 0.08f;
 
   handleSerial();
+  if(millis()-lastClock>=30000)refreshClock();
+  if(eye.settled()||eye.mood()==Mood::SLEEP)remember();
   handleButton();
   // Touch und Bewegungssensor 50x pro Sekunde lesen (reicht, und entlastet den I2C-Bus)
   static uint32_t lastIn = 0;
@@ -632,6 +696,12 @@ void loop() {
       }
     }
     handleTouch();
+    Calendar target;
+    if(ui::takeTime(target)){
+      bool ok=localClock::set(target);
+      if(ok)refreshClock();
+      ui::timeResult(ok&&eye.clock.date()==target.date()&&eye.clock.hour==target.hour&&eye.clock.minute==target.minute);
+    }
   }
 
   if (ui::menu()) {
@@ -661,7 +731,7 @@ void loop() {
   // Lange geschlafen -> Display ganz aus (spart Akku). Bewegung/Berührung weckt.
   if (eye.mood() == Mood::SLEEP) {
     if (!sleepSince) sleepSince = millis();
-    if (!screenOff && millis() - sleepSince > 10UL * 60 * 1000) { disp::setBrightness(0); disp::sleep(true); screenOff = true; }
+    if (!screenOff && (body.hidden||millis() - sleepSince > 10UL * 60 * 1000)) { disp::setBrightness(0); disp::sleep(true); screenOff = true; }
   } else {
     sleepSince = 0;
     if (screenOff) { disp::sleep(false); screenOff = false; curBright = 0; s_force = true; nextFrame = now; }
@@ -690,12 +760,15 @@ void loop() {
   // Fester Takt, verpasste Termine nicht in einem Schub nachholen.
   static uint32_t peakUs = 0, drawUs = 0, overBudget = 0;
   now = micros();
-  uint32_t frameUs = eye.dreaming()?33333:eye.mood() == Mood::SLEEP && millis() - sleepSince > 1500 ? 100000 : 16667;
+  static float cost=15000;
+  uint32_t budget=cost<16500?16667:cost<21600?22222:cost<32000?33333:40000;
+  uint32_t frameUs=eye.dreaming()?33333:eye.mood()==Mood::SLEEP&&millis()-sleepSince>1500?100000:
+    eye.settled()&&!testing?33333:budget;
   if (bands[0] && (int32_t)(now - nextFrame) >= 0) {
-    nextFrame += frameUs;
-    if ((int32_t)(now - nextFrame) >= 0) nextFrame = now + frameUs;
+    nextFrame=now+frameUs;
     if (drawFrame()) {
       uint32_t elapsed = micros() - now;
+      cost+=.10f*(fminf(50000,elapsed)-cost);
       if (testing) { ++testFrames; if (elapsed > 16667) ++testSlow; }
       drawUs += elapsed;
       if (elapsed > peakUs) peakUs = elapsed;

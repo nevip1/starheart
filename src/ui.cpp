@@ -18,6 +18,16 @@
 
 namespace ui {
 Settings settings;
+Pack imported;
+static Calendar date,draft;
+static int field=-1;
+static bool pendingTime=false,clockError=false;
+bool takeTime(Calendar &out){
+  if(!pendingTime)return false;
+  out=draft;pendingTime=false;return true;
+}
+
+
 static Settings saved;
 static uint16_t *canvas = nullptr;
 static constexpr int Size=320, Offset=(466-Size)/2;
@@ -27,6 +37,22 @@ static bool inMenu=false, redraw=false, sdReady=false;
 static bool booting=false;
 static BootIntro intro;
 static unsigned item=0;
+void timeResult(bool ok){clockError=!ok;if(ok)field=-1;redraw=true;}
+static void editField(int dir){
+  int *values[]={&draft.year,&draft.month,&draft.day,&draft.hour,&draft.minute};
+  int lo[]={2025,1,1,0,0},hi[]={2099,12,31,23,59};
+  Calendar limit=draft;limit.day=31;
+  while(limit.day>28&&!limit.valid())--limit.day;
+  hi[2]=limit.day;
+  int &v=*values[field];v+=dir;
+  if(v<lo[field])v=hi[field];
+  if(v>hi[field])v=lo[field];
+  while(draft.day>28&&!draft.valid())--draft.day;
+}
+void showClock(Calendar value){date=value;if(inMenu&&item>=7)redraw=true;}
+static void setGain(int shift,unsigned index){
+  settings.reserved=(settings.reserved&~(3<<shift))|(((index+2)%3)<<shift);
+}
 static const uint16_t colors[]={0x11D5,0x24BF,0x781F,0x04D1,0xC8C2};
 static unsigned capacity=0;
 static bool buttonFocus=false;
@@ -98,6 +124,18 @@ static void scanCard() {
   if(err==ESP_OK) {
     capacity=unsigned(uint64_t(card->csd.capacity)*card->csd.sector_size/1048576);
     sdReady=true;status="CARD READY";
+    FILE *file=fopen("/sd/eyes.txt","r");
+    if(file){
+      if(imported.load(file)){
+        status="CLIP LOADED";
+        Preferences prefs;
+        if(prefs.begin("starheart",false)){
+          if(prefs.putBytes("clip",&imported,sizeof imported)!=sizeof imported)status="SESSION ONLY";
+          prefs.end();
+        }else status="SESSION ONLY";
+      }else status="INVALID CLIP";
+      fclose(file);
+    }
     Serial.printf("SD: %u MiB\n",capacity);
     err=esp_vfs_fat_sdcard_unmount("/sd",card);
     if(err!=ESP_OK) { Serial.printf("SD unmount: %s\n",esp_err_to_name(err));return; }
@@ -109,6 +147,10 @@ static void scanCard() {
 void init() {
   Preferences p;
   if (p.begin("starheart",true)) {
+    if(p.getBytesLength("clip")==sizeof imported){
+      p.getBytes("clip",&imported,sizeof imported);
+      if(imported.count>48)imported=Pack{};
+    }
     if(p.getBytesLength("settings")==sizeof(settings)) p.getBytes("settings",&settings,sizeof(settings));
     p.end();
   }
@@ -161,24 +203,28 @@ void leave() {
   inMenu=false; guiding=false; release();
 }
 bool dirty() { return redraw; }
-// Four touch pages. BOOT/serial can still focus every control independently.
-static const int pages[]={0,1,1,2,3,3};
+// Six touch pages. BOOT/serial can still focus every control independently.
+static const int pages[]={0,1,1,2,3,4,4,5,5,5};
 static void focus(unsigned n) {
   item=n; result=0; redraw=true;
   if(item==3) scanCard();
 }
 bool action(Action a) {
+  if(field>=0){field=-1;redraw=true;return false;}
   if(guiding){guiding=false;redraw=true;return false;}
   if(a==Action::Back)return true;
   buttonFocus=true;
-  if(a==Action::Next) focus((item+1)%6);
+  if(a==Action::Next) focus((item+1)%10);
   else switch(item) {
     case 0: settings.color=(settings.color+1)%5;break;
     case 1: settings.brightness=(settings.brightness+1)%5;break;
     case 2: settings.sleep=(settings.sleep+1)%4;break;
     case 3: scanCard();break;
     case 4: startGuide();break;
-    case 5: return true;
+    case 5: case 6:{int shift=(item-5)*2;setGain(shift,(sensitivity(shift)+1)%3);break;}
+    case 7:settings.reserved^=16;break;
+    case 8:settings.reserved^=32;break;
+    case 9:return true;
   }
   redraw=true;return false;
 }
@@ -196,11 +242,20 @@ bool gesture(int x,int y,int endX,int endY) {
     if(abs(dx)<30&&abs(dy)<30&&y>=248&&x>=55&&x<=265)guiding=false;
     return false;
   }
+  if(field>=0){
+    if(abs(dx)>30||abs(dy)>30)return false;
+    clockError=false;
+    if(y>=84&&y<180&&(x<90||x>=230))editField(x<90?-1:1);
+    else if(y>=189&&y<250&&x>=45&&x<275){
+      if(field<4)++field;else pendingTime=true;
+    }else if(y>=256)field=-1;
+    return false;
+  }
   bool swipe=abs(dx)>=48 && abs(dx)>abs(dy);
   if(swipe || (abs(dx)<25 && abs(dy)<25 && y>=-10 && y<59 && (x<61 || x>=259))) {
     int direction=swipe?(dx<0?1:-1):(x<61?-1:1);
-    const unsigned start[]={0,1,3,4};
-    focus(start[(page+direction+4)%4]);return false;
+    const unsigned start[]={0,1,3,4,5,7};
+    focus(start[(page+direction+6)%6]);return false;
   }
   if(abs(dx)>30 || abs(dy)>30)return false;
   if(y>=251 && y<=327 && x>=73 && x<=247)return true;
@@ -209,6 +264,17 @@ bool gesture(int x,int y,int endX,int endY) {
   if(page==1) {
     if(y>=83 && y<148) {settings.brightness=x/64;item=1;}
     if(y>=181 && y<245) {settings.sleep=x/80;item=2;}
+  }
+  if(page==4){
+    if(y>=83&&y<148){setGain(0,x*3/320);item=5;}
+    if(y>=181&&y<245){setGain(2,x*3/320);item=6;}
+  }
+  if(page==5){
+    if(y>=53&&y<115){
+      draft=date.valid()?date:Calendar{2026,1,1,12,0};field=0;clockError=false;
+    }
+    if(y>=116&&y<174){settings.reserved^=16;item=7;}
+    if(y>=182&&y<245){settings.reserved^=32;item=8;}
   }
   if(page==3 && y>=160 && y<245)startGuide();
   if(page==2 && y>=160 && y<245)focus(3);
@@ -263,14 +329,27 @@ static void paintGuide(){
 void paintMenu() {
   clear();redraw=false;
   if(guiding){paintGuide();return;}
+  if(field>=0){
+    const char *names[]={"YEAR","MONTH","DAY","HOUR","MINUTE"};
+    int values[]={draft.year,draft.month,draft.day,draft.hour,draft.minute};
+    textAt(160,28,clockError?"RTC ERROR":names[field],clockError?0xFC88:Ink,3);
+    for(int i=0;i<5;i++)pill(101+25*i,56,18,6,i<=field?Blue:Panel);
+    char digits[12];snprintf(digits,sizeof digits,"%02d",values[field]);
+    textAt(160,131,digits,Ink,5);
+    for(int x:{40,280}){pill(x-33,98,66,66,0x1949);rect(x-13,129,26,4,Blue);}
+    rect(278,118,4,26,Blue);
+    pill(50,191,220,56,0x1949);textAt(160,219,field==4?"SAVE":"NEXT",Blue,3);
+    textAt(160,284,"CANCEL",Ink);
+    return;
+  }
   int page=pages[item];
-  const char *titles[]={"EYES","DISPLAY","SD CARD","DIRECTIONS"};
+  const char *titles[]={"EYES","DISPLAY","SD CARD","DIRECTIONS","SENSORS","ROUTINES"};
   const char *names[]={"SAPPHIRE","ICE BLUE","VIOLET","JADE","CHERRY"};
   const char *levels[]={"25","45","65","85","100"};
   const char *times[]={"15S","45S","2M","5M"};
 
   label(titles[page],10,3,Ink);
-  for(int i=0;i<4;++i)pill(127+i*18,42,12,6,i==page?Blue:0x2988);
+  for(int i=0;i<6;++i)pill(109+i*18,42,12,6,i==page?Blue:0x2988);
   for(int side:{-1,1}) {
     int cx=160+side*132;
     pill(cx-22,2,44,44,0x10E5);
@@ -291,6 +370,16 @@ void paintMenu() {
   } else if(page==1) {
     label("BRIGHTNESS",64,2,item==1?Blue:Ink);choices(91,levels,5,settings.brightness);
     label("SLEEP AFTER",164,2,item==2?Blue:Ink);choices(190,times,4,settings.sleep);
+  } else if(page==4){
+    const char *names[]={"LOW","NORMAL","HIGH"};
+    label("SHAKE",64,2,Ink);choices(91,names,3,sensitivity(0));
+    label("PETTING",164,2,Ink);choices(190,names,3,sensitivity(2));
+  } else if(page==5){
+    char info[32]="SET CLOCK";
+    if(date.valid())snprintf(info,sizeof info,"%02d %02d %04d   %02dH%02d",date.day,date.month,date.year,date.hour,date.minute);
+    pill(8,60,304,48,0x1949);textAt(160,84,info,Ink);
+    pill(8,118,304,52,0x1949);textAt(160,144,rocking()?"ROCK TO SLEEP ON":"ROCK TO SLEEP OFF",rocking()?0x56D5:Ink);
+    pill(8,186,304,52,0x1949);textAt(160,212,settings.reserved&32?"FLIP Z ON":"FLIP Z OFF",Blue);
   } else if(page==3){
     textAt(160,94,result==1?"SAVED":result<0?"SESSION ONLY":"USB DOWN",result==1?0x56D5:Ink,3);
     textAt(160,135,"SCREEN FACING YOU",Quiet);
@@ -303,10 +392,10 @@ void paintMenu() {
     label(status,130,2,Ink);
     pill(46,170,228,62,0x10E5);textAt(160,201,"RESCAN",Blue,3);
   }
-  pill(77,258,166,60,buttonFocus&&item==5?Blue:0x1949);
-  textAt(160,288,"DONE",buttonFocus&&item==5?0:Ink,3);
-  if(buttonFocus && item!=5) {
-    int y[]={205,115,214,201,201};
+  pill(77,258,166,60,buttonFocus&&item==9?Blue:0x1949);
+  textAt(160,288,"DONE",buttonFocus&&item==9?0:Ink,3);
+  if(buttonFocus && item!=9) {
+    int y[]={205,115,214,201,201,115,214,144,212};
     rect(0,y[item]-13,3,26,0xFFFF);
   }
 }

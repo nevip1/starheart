@@ -135,6 +135,8 @@ State read(int16_t &x, int16_t &y) {
 
 namespace imu {
 static MotionHealth health;
+static float rate=0;
+float rotation(){return rate;}
 bool begin() {
   uint8_t who=0;
   if (!i2cRead(I2C_IMU,0,&who,1) || who!=0x05) return false;
@@ -142,12 +144,13 @@ bool begin() {
   if(!i2cWrite(I2C_IMU,0x08,0))return false;
   return i2cWrite(I2C_IMU,0x02,0x40) && // Register automatisch weiterzählen
          i2cWrite(I2C_IMU,0x03,0x16) && // ±4 g
-         i2cWrite(I2C_IMU,0x08,0x01);
+         i2cWrite(I2C_IMU,0x04,0x56) && // 512 deg/s, 64 LSB per deg/s
+         i2cWrite(I2C_IMU,0x08,0x03);
 }
 bool read(float &ax, float &ay, float &az) {
   if (!sensors::motion.online) return false;
-  uint8_t b[6];
-  if (!i2cRead(I2C_IMU,0x35,b,6)) {
+  uint8_t b[12];
+  if (!i2cRead(I2C_IMU,0x35,b,12)) {
     sensors::failed(sensors::motion);
     return false;
   }
@@ -159,6 +162,7 @@ bool read(float &ax, float &ay, float &az) {
   }
   sensors::success(sensors::motion);
   const float k=1.f/8192.f;
+  rate=int16_t(b[10]|(b[11]<<8))/64.f;
   ax=x*k;ay=y*k;az=z*k;
   return true;
 }
@@ -188,3 +192,27 @@ void update() {
 #endif
 }
 }  // namespace motor
+
+#include "companion.h"
+namespace localClock {
+static int dec(uint8_t n){return (n&15)>9?-1:(n>>4)*10+(n&15);}
+static uint8_t bcd(int n){return (n/10)*16+n%10;}
+bool read(Calendar &c){
+  uint8_t reg[7],mode;
+  if(!i2cRead(0x51,0,&mode,1)||(mode&0x22)||!i2cRead(0x51,4,reg,7)||(reg[0]&128))return false;
+  Calendar v{2000+dec(reg[6]),dec(reg[5]),dec(reg[3]),dec(reg[2]),dec(reg[1])};
+  if(!v.valid())return false;
+  c=v;return true;
+}
+bool set(const Calendar &c){
+  if(!c.valid())return false;
+  uint8_t mode;
+  if(!i2cRead(0x51,0,&mode,1)||!i2cWrite(0x51,0,mode&~0x22))return false;
+  const int m[]={0,3,2,5,0,3,5,1,4,6,2,4};
+  int y=c.year-(c.month<3);
+  int weekday=(y+y/4-y/100+y/400+m[c.month-1]+c.day)%7;
+  Wire.beginTransmission(0x51);Wire.write(4);Wire.write(0);
+  for(int n:{c.minute,c.hour,c.day,weekday,c.month,c.year-2000})Wire.write(bcd(n));
+  return Wire.endTransmission()==0;
+}
+}

@@ -8,6 +8,13 @@ struct Settings {
   uint8_t brightness = 3, sleep = 1, color = 0, vibration = 1, reserved = 0;
 };
 extern Settings settings;
+extern Pack imported;
+inline unsigned sensitivity(int shift){return ((settings.reserved>>shift&3)+1)%3;}
+inline float gain(int shift){return .78f+.22f*sensitivity(shift);}
+inline bool rocking(){return settings.reserved&16;}
+void showClock(Calendar value);
+bool takeTime(Calendar &out);
+void timeResult(bool ok);
 enum class Action { Next, Select, Back };
 void init();
 void apply(EyeConfig &cfg);

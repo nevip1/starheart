@@ -122,7 +122,8 @@ uint32_t Eye::visualKey() const {
 }
 
 void Eye::setMood(Mood m) {
-  st_ = m; stT_ = 0;
+  st_ = m; stT_ = 0;custom_=false;winkTime_=0;
+  if(m==Mood::SLEEP)grump_=0;
   dream_=rest::Dream{};dreamT_=5;
   if(m==Mood::SLEEPY) sleepStyle_=(sleepStyle_+1+unsigned(rnd()*3))%4;
   if(m==Mood::SLEEP){nextDream_=50+20*rnd();nextZ_=.7f;}
@@ -134,7 +135,13 @@ void Eye::setMood(Mood m) {
 void Eye::poke() {
   idle_ = 0;
   if (st_ == Mood::SLEEP || st_ == Mood::SLEEPY) {
+    bool asleep=st_==Mood::SLEEP;
     setMood(Mood::AWAKE);
+    if(asleep){
+      grump_=(clock.night()||wakeDebt_>0)?2.4f:0;
+      wakeDebt_=110;
+      if(grump_)personality.irritation=clamp01(personality.irritation+.18f);
+    }
     waking_ = true;
   }
 }
@@ -150,6 +157,33 @@ void Eye::stroke(float pixels) {
   personality.trust=clamp01(personality.trust+.14f*amount);
   personality.irritation=clamp01(personality.irritation-.8f*amount);
   petGrace_=.48f;protect_=1.25f;
+}
+void Eye::visit(bool present){
+  if(present&&!near_&&settled()){
+    personality.curiosity=1;
+    react(memory.bond>.45f?Motion::Hello:Motion::Inspect);
+  }
+  near_=present;
+}
+void Eye::circle(int direction){
+  contact();petTarget_=petGrace_=0;react(Motion::Orbit);mirror_=direction;tempo_=1;
+}
+void Eye::pokeSide(int side){
+  contact();respond(Cue::Poke);
+  winkSide_=side;winkTime_=side?.44f:0;mirror_=side>0?-1:1;
+}
+void Eye::petEnd(float side,float speed){
+  contact();
+  if(speed>850){petTarget_=petGrace_=0;react(Motion::Tickle);return;}
+  bool forgive=personality.irritation>.22f;
+  bool favorite=memory.side*side>.036f;
+  memory.cuddle(side,speed<325?1:.65f);
+  finishPet();
+  if(forgive||favorite||speed<325){
+    personality.irritation=clamp01(personality.irritation-.28f);
+    petGrace_+=favorite?.7f:.32f;
+    if(petTarget_<.3f)react(forgive?Motion::Soothe:favorite?Motion::Purr:Motion::Nestle);
+  }
 }
 void Eye::finishPet() {
   if(petTarget_<.3f) { respond(Cue::Pet);return; }
@@ -195,6 +229,8 @@ void Eye::tap() {
 void Eye::shake(float strength) {
   poke();
   if (st_ == Mood::SHAKE) return; // Sensor-Nachschwingen startet den Clip nicht neu.
+  contact();
+  personality.irritation=clamp01(personality.irritation+.17f+.13f*clamp01(strength));
   personality.energy=clamp01(personality.energy-.07f);
   shakeIndex_ = (shakeIndex_ + (rnd()<.5f ? 1 : 2)) % 3;
   pace_ = .93f+.14f*rnd();
@@ -243,6 +279,15 @@ void Eye::update(float dt) {
     else stT_=fminf(.7f,stT_+dt);
   } else stT_+=dt;
   personality.tick(dt,st_==Mood::SLEEP);
+  personality.trust=fmaxf(personality.trust,.35f+.48f*memory.bond);
+  quiet_=fminf(900,quiet_+dt);
+  wakeDebt_=fmaxf(0,wakeDebt_-dt);
+  grump_=fmaxf(0,grump_-dt);
+  if(st_==Mood::AWAKE)rare_-=dt;
+  winkTime_=fmaxf(0,winkTime_-dt);
+  wink_=easeSnap(wink_,winkTime_>.19f?1:0, winkTime_>.19f?21:10,dt);
+  shiftTime_+=dt;
+  if(shiftTime_>=47){shiftTime_-=47;shift_=(shift_+1)%8;}
   protect_=fmaxf(0,protect_-dt);
   petGrace_=fmaxf(0,petGrace_-dt);
   if(st_!=Mood::AWAKE){petGrace_=0;petTarget_=0;}
@@ -279,14 +324,25 @@ void Eye::update(float dt) {
 
   // Leerlauf unterbricht weder Eingaben noch das Einschlafen.
   if (st_ == Mood::AWAKE && !tiltOn_ && motion_ == Motion::Count && (nextAct_ -= dt) <= 0) {
-    motion_ = personality.choose(Cue::Idle,rnd());
+    custom_=false;
+    Motion holiday=clock.holiday();
+    if(holiday!=Motion::Count&&memory.lastEvent!=unsigned(clock.date())&&!clock.night()){
+      motion_=holiday;memory.lastEvent=clock.date();
+    }else if(!asked_&&!clock.night()&&!personality.low&&quiet_>=fminf(95,c_.sleepAfter_s*.66f)&&idle_+3<c_.sleepAfter_s){
+      motion_=memory.bond>.48f?Motion::Nuzzle:Motion::Yoohoo;asked_=true;
+    }else if(rare_<=0&&!clock.night()){
+      motion_=rnd()<.5f?Motion::Hiccup:Motion::Sneeze;rare_=90+210*rnd();
+    }else if(pack.count&&rnd()<.24f){custom_=true;motion_=Motion::Track;}
+    else if(personality.charging&&rnd()<.4f)motion_=personality.energy>.72f?Motion::Spark:Motion::Recharge;
+    else if(clock.night()&&rnd()<.5f)motion_=Motion::Doze;
+    else motion_ = personality.choose(Cue::Idle,rnd());
     tempo_=.75f+.34f*personality.energy+.1f*rnd();
     mirror_=rnd()<.5f?-1:1;
     startPose_={gx_,gy_,scale_,lid_,low_};
     elapsed_ = 0;
   }
   if (motion_ != Motion::Count) elapsed_ += dt*tempo_;
-  bool active = burst || sampleMotion(motion_, elapsed_, pose);
+  bool active = burst || (custom_?pack.sample(elapsed_,pose):sampleMotion(motion_, elapsed_, pose));
   if(active&&!burst) {
     pose.x*=mirror_;
     float u=clamp01(elapsed_/.135f);u=u*u*(3-2*u);
@@ -300,7 +356,7 @@ void Eye::update(float dt) {
     pose.scale+=.11f*petLevel_;
   }
   if (!active && motion_ != Motion::Count) {
-    motion_ = Motion::Count;
+    motion_ = Motion::Count;custom_=false;
     nextAct_ = 3.5f+4*(1-personality.curiosity)+rnd()*4;
     looking_ = secondLook_ = false;
     glanceIn_ = 1.6f;
@@ -355,19 +411,22 @@ void Eye::update(float dt) {
   else if (st_ == Mood::SLEEPY) { tx_ = 0; ty_ = .35f; }
   else { tx_ = 0; ty_ = 0; }
   float k = burst ? 22 : active ? 36 : st_ == Mood::DIZZY ? 21 : (tiltOn_ ? 12 : 16);
-  gx_ = easeSnap(gx_, tx_, k, dt); gy_ = easeSnap(gy_, ty_, k, dt);
+  if(grump_>0&&!active&&st_==Mood::AWAKE){tx_=.65f*sinf(grump_*3);ty_=.33f;}
+  gx_=pupilX_.step(gx_,tx_,1.65f*k,dt);
+  gy_=pupilY_.step(gy_,ty_,1.58f*k,dt);
 
   float lidT = st_ == Mood::SLEEPY ? .55f + .08f * sinf(stT_ * 1.6f)
              : st_ == Mood::SLEEP  ? 1.0f
              : st_ == Mood::DIZZY  ? .12f
              : st_ == Mood::MAD    ? .30f : 0.0f;
   if (active) lidT = pose.upper;
+  else if(st_==Mood::AWAKE&&grump_>0)lidT=.42f*rest::curve(grump_);
   if (waking_ && stT_ < .15f) lidT = .53f;
   lid_ = easeSnap(lid_, lidT, burst ? 19 : waking_ ? 22 : st_ == Mood::SLEEP ? 2.2f : 9, dt);
   low_ = easeSnap(low_, st_ == Mood::LOVE ? .38f : pose.lower, burst ? 18 : 10, dt);
   // Die Hülle folgt den Pupillen mit etwas Verzögerung.
-  followX_ = easeSnap(followX_, gx_, 12, dt);
-  followY_ = easeSnap(followY_, gy_, 12, dt);
+  followX_ = outerX_.step(followX_,gx_,20,dt);
+  followY_ = outerY_.step(followY_,gy_,19,dt);
   float stretch = .32f*(scale_-1) - .22f*lid_ - .16f*low_ + .06f*fabsf(gy_);
   flex_ = easeSnap(flex_, stretch, 16, dt);
 
@@ -404,7 +463,7 @@ void Eye::update(float dt) {
     driftY_ = easeSnap(driftY_,sway*(8*cosf(spin_)-12),15,dt);
     zoom_ = easeSnap(zoom_,1,12,dt);
   }
-  heart_ = easeSnap(heart_, st_ == Mood::LOVE ? 1 : 0, 12, dt);
+  heart_ = easeSnap(heart_, st_ == Mood::LOVE || motion_==Motion::Valentine ? 1 : 0, 12, dt);
   dz_ = easeSnap(dz_, st_ == Mood::DIZZY ? 1 : st_==Mood::AWAKE ? woozy_ : 0, 8, dt);
   if (st_ == Mood::DIZZY || dz_ > .05f) {
     float coast = st_ == Mood::DIZZY ? clamp01(1 - stT_ / 2.8f) : .74f*woozy_;
@@ -431,8 +490,9 @@ void Eye::prepare() {
   Pre &p = p_;
   p.rx = c_.eyeRadiusX * (1-.32f*flex_) * zoom_ * (1+.045f*squash_);
   p.ry = c_.eyeRadiusY * (1+flex_) * zoom_ * (1-.43f*squash_);
-  p.ox = CX + 11*followX_ + driftX_ + leanX_;
-  p.oy = CX - 7 + 10*followY_ + driftY_ + bob_ + leanY_;
+  static const int offsets[]={0,1,1,1,0,-1,-1,-1}, vertical[]={0,0,1,0,-1,-1,0,1};
+  p.ox = CX + offsets[shift_] + 11*followX_ + driftX_ + leanX_;
+  p.oy = CX + vertical[shift_] - 7 + 10*followY_ + driftY_ + bob_ + leanY_;
   // Die äußere Ellipse muss auch bei diagonalen Ausschlägen in den Kreis passen.
   if (zoom_ < 1 || driftX_ || driftY_ || leanX_ || leanY_) {
     float limit = 230-fmaxf(p.rx,p.ry);
@@ -462,7 +522,7 @@ void Eye::prepare() {
   p.lidY0 = lidY - 24 * lid_; p.lidYc = lidY + 40 * (1 - lid_) - 6;
   p.madDip = mad_ * 55;
   float ly = p.oy + p.ry - low_ * p.ry * 1.1f;
-  p.lowOn = low_ > .01f || close_>0; p.lowY0 = ly + 40; p.lowYc = ly - 60 * low_;
+  p.lowOn = low_ > .01f || close_>0 || wink_>0; p.lowY0 = ly + 40; p.lowYc = ly - 60 * low_;
 
   p.heartOn = heart_ > .02f;
   float s = heartScale();
@@ -483,14 +543,15 @@ void Eye::prepare() {
     if (p.madDip > 0) { float f = (.5f - .5f * side * dx / p.rx); if (f > 0) yl += p.madDip * f; }
     ylid_[x] = yl;
     ylow_[x] = p.lowY0 + bez * (p.lowYc - p.lowY0);
-    if(close_>0) {
+    float shut=fmaxf(close_,side==winkSide_?wink_:0);
+    if(shut>0) {
       // Both lids meet on a smiling arc with rounded ends. Each side
       // lifts slightly in response to the direction of the stroke.
       float u=dx/(.86f*p.rx);
       float arch=p.oy-4+15*fminf(1,u*u)-side*gx_*4;
       float half=fabsf(u)<1?15*sqrtf(1-u*u):-(fabsf(u)-1)*p.rx;
-      ylid_[x]+=close_*(arch-half-ylid_[x]);
-      ylow_[x]+=close_*(arch+half-ylow_[x]);
+      ylid_[x]+=shut*(arch-half-ylid_[x]);
+      ylow_[x]+=shut*(arch+half-ylow_[x]);
     }
   }
   for (int i = 0; i < 16; i++) irisD_[i] = to565(p.iris, i & 3, i >> 2);
@@ -587,7 +648,7 @@ template <class MK> static inline uint8_t maskAt(const MK *mp, int dx, int dy) {
 // Gleichfarbige Kacheln bleiben im Display-RAM. Klasse 0 enthält eine
 // Kante oder Mischfarbe und muss bei jeder Bewegung übertragen werden.
 bool Eye::classify(Coverage &map) const {
-  if (close_>.31f || squash_!=0 || zAny_ || p_.lineOn || heart_ != 0 || dz_ != 0 || !sprites_) return false;
+  if (wink_>0||close_>.31f || squash_!=0 || zAny_ || p_.lineOn || heart_ != 0 || dz_ != 0 || !sprites_) return false;
   const float radius = TILE*.707107f + .5f;
   float outer = prr_+radius, inner = fmaxf(0,prr_-radius);
   // Reduce each row of tiles to two conservative horizontal intervals
@@ -639,6 +700,7 @@ bool Eye::classify(Coverage &map) const {
 
 uint32_t Eye::outlineKey() const {
   uint32_t h = hmix(2166136261u,followX_,16777216);
+  h=hmix(h,shift_,1);h=hmix(h,wink_*winkSide_,65536);
   h = hmix(h,followY_,16777216);
   h=hmix(h,leanX_,4096);h=hmix(h,leanY_,4096);
   if(st_==Mood::SLEEP) {
@@ -835,6 +897,7 @@ void Eye::renderRow(int y, int x0, int x1, uint16_t *out, int step) const {
       float fx = x - af_[e], d2 = fx * fx + fy2;
       if (d2 < prOut2) pc = d2 <= prIn2 ? 1.f : clamp01((prr_-sqrtf(d2))*invAA+.5f);
     }
+    if(wink_>0&&winkSide_==(e?1:-1))pc*=clamp01((.72f-wink_)*2.5f);
     const int dx = x - ax_[e];
     uint8_t sa = 0;
     if (curSpiral_) {
@@ -929,7 +992,7 @@ uint16_t Eye::shade(int x, int y) const {
       if (p.pupilA > 0 && heart_ < .999f) {
         float fy=idy*pupilRatio_;
         float coverage=clamp01(.5f+(prr_-sqrtf(idx*idx+fy*fy))*pupilEdgeScale(fy*fy));
-        mix3(col,p.white,coverage*p.pupilA);
+        mix3(col,p.white,coverage*p.pupilA*(winkSide_==(x>=p.split?1:-1)?clamp01((.72f-wink_)*2.5f):1.f));
       }
       // Herz
       if (p.heartOn) {
