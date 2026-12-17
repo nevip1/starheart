@@ -20,6 +20,7 @@ int main() {
   BootIntro intro; intro.reset(EyeConfig{},variant);
   std::vector<uint16_t> partial(466*466), full(466*466);
   Rect r;
+  int winks=0;bool closed=false;
   int frames=0; long pixels=0;
   for(unsigned ms=0;ms<BootIntro::Duration;ms+=17) {
     assert(intro.frame(ms,r)); if(r.empty()) continue;
@@ -27,7 +28,14 @@ int main() {
     for(int y=r.y0;y<=r.y1;++y) intro.renderRow(y,r.x0,r.x1,partial.data()+y*466+r.x0,1);
     for(int y=0;y<466;++y) intro.renderRow(y,0,465,full.data()+y*466,1);
     assert(partial==full);
+    // Outer edge of the top colon dot lights up only when stretched into a wink.
+    if(ms>=400&&ms<2000){
+      bool wide=full[222*466+306]!=0;
+      if(wide&&!closed)++winks;
+      closed=wide;
+    }
   }
+  assert(winks==1);
   BootIntro title;title.reset(EyeConfig{},variant);
   assert(title.frame(1400,r));
   uint16_t row[466];title.renderRow(233,0,465,row,1);

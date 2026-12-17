@@ -63,7 +63,7 @@ Die Einstellungen werden im internen Flash gespeichert, sobald das Menü verlass
 
 **8 GB microSD:** FAT32 (MS-DOS FAT), Master Boot Record (MBR). Formatieren löscht vorhandene Daten. Die Karte bei ausgeschaltetem Gerät einsetzen. Die Firmware greift nur auf der SD-Seite auf die Karte zu. Die normalen Augen und Gesten bleiben live gerendert, auch ohne Karte.
 
-Beim Start wählt die Firmware eine von vier nev:3-Varianten mit unterschiedlichen Flugbahnen. Der Schriftzug mit zwinkerndem :3 bleibt rund 2,3 Sekunden sichtbar. Der gesamte Start dauert 6,36 Sekunden. Eine vorhandene Datei `boot.raw` bleibt unverändert und wird ignoriert.
+Beim Start wählt die Firmware eine von vier nev:3-Varianten mit unterschiedlichen Flugbahnen. Das :3 zwinkert einmal und zeigt danach eine Zunge, Schnurrhaare, ein Herz oder funkelnde Sterne. Der Schriftzug bleibt rund 2,3 Sekunden sichtbar. Der gesamte Start dauert 6,36 Sekunden. Eine vorhandene Datei `boot.raw` bleibt unverändert und wird ignoriert.
 
 ### Testbefehle im Serial Monitor
 

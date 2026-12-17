@@ -14,7 +14,7 @@ class BootIntro {
   Shape parts[5];
   EyeConfig cfg;
   unsigned variant=0;
-  float pop=0, wink=0, merge=0;
+  float pop=0, wink=0, merge=0, expression=0, wiggle=0;
   float titleScale=1, titleAlpha=0;
   static constexpr float LogoX=118.5f, LogoY=232.5f, MarkX=181, MarkY=-14;
   Rect previous={0,0,-1,-1};
@@ -85,7 +85,7 @@ class BootIntro {
   Rect titleBounds() const {
     if(titleAlpha<=0)return {0,0,-1,-1};
     return {(int16_t)floorf(tx(-7,titleScale)),(int16_t)floorf(ty(-44,titleScale)),
-            (int16_t)ceilf(tx(240,titleScale)),(int16_t)ceilf(ty(44,titleScale))};
+            (int16_t)ceilf(tx(264,titleScale)),(int16_t)ceilf(ty(44,titleScale))};
   }
   // Rasterize a round-ended vector stroke as a rectangle plus two circles.
   // The intersection is contiguous, so one antialiased span is sufficient.
@@ -140,6 +140,36 @@ class BootIntro {
       line(cx,gap,cx,gap,w,blue);
       float k=pop*(1-merge);
       if(k>.02f) {
+        float a=expression;
+        if(a>.02f) {
+          const uint16_t pink=blend(0,0xFAD4,a);
+          if(variant==0) {
+            // The cat is sideways. Grow a rounded tongue behind the two lobes.
+            float tip=213+17*a, tilt=3*wiggle;
+            line(213,0,tip,tilt,7*a,pink);
+            line(214,0,tip-3*a,tilt,1.1f*a,blend(0,0xC08C,a));
+          } else if(variant==1) {
+            for(int side=-1;side<=1;side+=2){
+              for(int i=-1;i<=1;i++){
+                float x=201+8*i;
+                line(x,25*side,x+5*i*a,side*(25+12*a+2*wiggle),1.45f*a,blue);
+              }
+              line(184,21*side,190,23*side,2.4f*a,pink);
+            }
+          } else if(variant==2) {
+            float x=224+22*a,cy=-9-10*a+3*wiggle;
+            for(int side=-1;side<=1;side+=2)
+              line(x+5*side*a,cy-4*a,x,cy+3*a,5.6f*a,pink);
+          } else {
+            for(int i=0;i<2;i++){
+              float x=i?229:242,cy=i?22:-15;
+              float r=a*(i?6.f:10.f)+wiggle*(i?-2.f:2.f);
+              line(x-r,cy,x+r,cy,1.5f*a,white);
+              line(x,cy-r,x,cy+r,1.5f*a,white);
+              line(x,cy,x,cy,3.2f*a,blue);
+            }
+          }
+        }
         for(int i=0;i<2;++i) {
           float sign=i?1.f:-1.f;
           float ax=0,ay=0;
@@ -205,14 +235,11 @@ public:
     float ms=elapsed;
     titleScale=1; titleAlpha=smooth(ms/185)*(1-smooth((ms-800-LogoExtra)/180));
     pop=smooth((ms-130)/190)+.15f*sinf(3.141593f*clamp((ms-280)/210));
-    wink=smooth((ms-490)/85)*(1-smooth((ms-575)/100));
-    if(variant==1)wink=smooth((ms-350)/75)*(1-smooth((ms-440)/70))+smooth((ms-530)/65)*(1-smooth((ms-620)/65));
-    if(variant==2)pop*=1+.17f*sinf(6.283185f*clamp((ms-380)/390));
-    if(variant==3)wink=smooth((ms-385)/90)*(1-smooth((ms-635)/85));
-    // Give the cat face time to settle, then a soft second wink before launch.
-    float greeting=smooth((ms-1270)/120)*(1-smooth((ms-1540)/170));
-    wink=fmaxf(wink,greeting);
-    pop*=1+.09f*sinf(6.283185f*clamp((ms-960)/780));
+    // One wink, followed by a separate expression before the dots merge.
+    wink=smooth((ms-490)/105)*(1-smooth((ms-690)/135));
+    expression=smooth((ms-875)/225)*(1-smooth((ms-1740)/270));
+    wiggle=expression*sinf(6.283185f*(ms-1100)/680);
+    pop*=1+.045f*wiggle;
     merge=smooth((ms-710-LogoExtra)/240);
     for(auto &s:parts)s=Shape{};
     if(elapsed>=850+LogoExtra && elapsed<Split) {
