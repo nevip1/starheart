@@ -40,12 +40,14 @@ static Device motion = {I2C_IMU,"IMU",false,0,0,0,0};
 static bool bus = false;
 static uint32_t resetAt, lastTouchAttempt;
 static volatile bool touchPending = false;
+static bool busFault = false;           // Treiber hängt (z.B. ESP_ERR_INVALID_STATE): Bus neu starten
+static uint32_t busResetAt = 0;
 static void ARDUINO_ISR_ATTR touchEdge() { touchPending = true; }
 static bool due(uint32_t now,uint32_t at) { return (int32_t)(now-at)>=0; }
 
 static void startBus() {
   bus = Wire.begin(PIN_I2C_SDA,PIN_I2C_SCL,100000);
-  if (bus) Wire.setTimeOut(10);
+  if (bus) Wire.setTimeOut(40);   // 10 ms war zu knapp, wenn der andere Kern Flash/NVS sperrt
   else Serial.println("I2C: Wire.begin fehlgeschlagen");
   resetAt = millis()+5000;
 }
@@ -55,6 +57,7 @@ static void failed(Device &d) {
   if (&d==&panel) touchStop=!touchStop;
   ++d.errors;
   if (d.streak<6) ++d.streak;
+  if (d.streak>=2) busFault=true;
   uint32_t wait=125u << (d.streak-1);
   if (&d==&panel && d.streak==6) wait=30000;
   d.retry=millis()+wait;
@@ -75,6 +78,15 @@ static void connect(Device &d) {
   if (!d.online) failed(d);
 }
 void service() {
+  // Hängender I2C-Treiber: nach wiederholten Fehlern den Bus neu starten (höchstens alle 2 s).
+  if (busFault && bus && due(millis(),busResetAt)) {
+    busFault=false;
+    Wire.end();
+    startBus();
+    busResetAt=millis()+2000;
+    panel.retry=motion.retry=millis()+20;
+    Serial.println("I2C: Bus neu gestartet");
+  }
   if (!panel.online && !motion.online && due(millis(),resetAt)) {
     if (bus) Wire.end();
     startBus();

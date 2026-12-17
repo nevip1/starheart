@@ -654,6 +654,7 @@ static void handleSerial() {
         Serial.printf("Zeichentest: %u us fuer %d x %d Pixel = %u ns/Pixel | intern frei %u kB, PSRAM frei %u kB\n",
                       (unsigned)best, w, r.y1 - r.y0 + 1, (unsigned)(best * 1000ull / ((uint32_t)w * (r.y1 - r.y0 + 1))),
                       (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024), (unsigned)(ESP.getFreePsram() / 1024));
+        { char dbg[420]; eye.debugState(dbg, sizeof dbg); Serial.println(dbg); }
         // Rohdaten: Takt, Speicherorte und einfache Schleifen. 0x3C.. = PSRAM, 0x3FC.. = interner RAM.
         Serial.printf("CPU %u MHz | Flash %u MHz | Eye@%p Band@%p Heap-Test@%p\n",
                       (unsigned)ESP.getCpuFreqMHz(), (unsigned)(ESP.getFlashChipSpeed() / 1000000),

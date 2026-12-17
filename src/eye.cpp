@@ -1094,6 +1094,20 @@ void Eye::renderFast(int y, int x0, int x1, uint16_t *out, int step) const {
   }
 }
 
+void Eye::debugState(char *buf, int n) const {
+  const Pre &p = p_;
+  const float py = p.oy;                      // Zeile durch die Augenmitte
+  const bool free0 = py >= ylidMax_[0] + .5f && (!p.lowOn || py <= ylowMin_[0] - .5f);
+  const bool pupilOn = p.pupilA > 0 && heart_ < .999f;
+  const bool pupilFlat = pupilOn && p.pupilA >= 1 && !curSpiral_ && !curHeart_;
+  const int sp0i = spans_[(int)py][0].i0, sp0j = spans_[(int)py][0].i1;
+  snprintf(buf, n, "sprites %d orbit %.1f lid %.2f low %.2f mad %.2f squash %.2f heart %.2f dz %.2f wink %.2f close %.2f lowOn %d "
+           "pupilA %.2f pupilFlat %d lineOn %d zAny %d | oy %.0f rx %.0f ry %.0f ylidMax %.0f ylowMin %.0f lidFree %d flatOK %d | span %d..%d",
+           (int)sprites_, orbitY_, lid_, low_, mad_, squash_, heart_, dz_, wink_, close_, (int)p.lowOn,
+           p.pupilA, (int)pupilFlat, (int)p.lineOn, (int)zAny_, p.oy, p.rx, p.ry, ylidMax_[0], ylowMin_[0],
+           (int)free0, (int)(pupilFlat && wink_ <= 0 && free0), sp0i, sp0j);
+}
+
 Rect Eye::contentRect() const {
   const Pre &p = p_;
   float extent = fmaxf(p.rx,p.ry) + 3;

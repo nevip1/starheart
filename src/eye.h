@@ -66,6 +66,7 @@ public:
 
   // Bereich (logische Pixel), in dem sich etwas zeigt
   Rect contentRect() const;
+  void debugState(char *buf, int n) const;   // Zustand des schnellen Zeichners als Text
   // Grenzen der beiden Lidkanten und der deckenden Pupillen.
   bool lidBands(Rect &upper, Rect &lower) const;
   Rect solidCore(int e) const;
