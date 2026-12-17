@@ -744,9 +744,19 @@ bool bootFrame(uint32_t elapsed,Rect &area) { return booting && intro.frame(elap
 void endBoot() { booting=false; }
 void renderRow(int y,int x0,int x1,uint16_t *out,int step) {
   if(booting) { intro.renderRow(y,x0,x1,out,step); return; }
+  if(!guiding){                                 // plain copy: black border, then one canvas row
+    int x=x0;
+    if(canvas&&y>=Offset&&y<Offset+Size){
+      const uint16_t *src=canvas+(y-Offset)*Size-Offset;
+      for(;x<Offset&&x<=x1;++x,out+=step)*out=0;
+      for(;x<Offset+Size&&x<=x1;++x,out+=step)*out=src[x];
+    }
+    for(;x<=x1;++x,out+=step)*out=0;
+    return;
+  }
   for(int x=x0;x<=x1;++x,out+=step){
     int u=x-Offset,v=y-Offset;
-    if(guiding)guidePoint(u,v);
+    guidePoint(u,v);
     *out=(canvas && x>=Offset && x<Offset+Size && y>=Offset && y<Offset+Size)
         ?canvas[v*Size+u]:0;
   }

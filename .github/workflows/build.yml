@@ -27,6 +27,10 @@ jobs:
           pip install opencv-python-headless numpy
           g++ -O2 -Isrc tools/setup_qr_test.cpp -o qrt
           python3 tools/qr_decode_check.py ./qrt "https://star.nevip.dev/?link=ABC234" "WIFI:T:WPA;S:STARHEART1A2B;P:0123456789AB;;" "http://192.168.4.1/"
+      - name: Renderer pixelgenau gegen Referenz pruefen
+        run: |
+          g++ -O2 -Iinclude -Isrc tools/render_regress.cpp src/eye.cpp -o rr
+          ./rr 2>/dev/null | diff - tools/render_regress.expected
       - name: Begleiter-Logik testen
         run: |
           g++ -O2 -Iinclude -Isrc tools/companion_test.cpp src/eye.cpp -o ct

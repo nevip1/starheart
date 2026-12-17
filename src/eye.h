@@ -88,6 +88,7 @@ public:
   Rect overlayRect(int eye) const;
   // Schnell: eine Zeile (logische Koordinaten x0..x1) zeichnen; out[k*step] = Pixel k
   void renderRow(int y, int x0, int x1, uint16_t *out, int step) const;
+  void renderFast(int y, int x0, int x1, uint16_t *out, int step) const;   // fast path, no Zs or sleep line
   // Vorberechnete Teile anlegen (Spirale, Herz). Einmal beim Start aufrufen.
   bool buildSprites();
 

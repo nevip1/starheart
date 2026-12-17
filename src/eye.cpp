@@ -883,10 +883,47 @@ void Eye::renderRow(int y, int x0, int x1, uint16_t *out, int step) const {
   bool lineRow = p.lineOn && y >= p.oy - 32 && y <= p.oy + 64;
   bool zRow = zAny_ && y >= zBounds_.y0 && y <= zBounds_.y1 &&
               x1 >= zBounds_.x0 && x0 <= zBounds_.x1;
-  if (!sprites_ || lineRow || zRow || orbitY_!=0) {
+  if (!sprites_ || orbitY_!=0) {
     for (int x = x0; x <= x1; x++, out += step) *out = shade(x, y);
     return;
   }
+  if (!lineRow && !zRow) { renderFast(y, x0, x1, out, step); return; }
+  // Only the closed-lid line and the Zs need the exact per-pixel shader. Everything
+  // else on the row, the eye bodies included, goes through the fast path.
+  int lo[8], hi[8], n = 0;
+  const float py = y + .5f;
+  if (lineRow) {
+    const float center = p.ox + dream_.shift, radius = .75f*p.rx + dream_.stretch;
+    const float half = fmaxf(radius + 6, 70.f);   // stroke ends, dream bump and peek pupil
+    for (int e = 0; e < 2; ++e) {
+      const float base = p.oy + 12 + dream_.lift[e], arc = 24 + dream_.bend[e];
+      if (py < base + fminf(arc, 0.f) - 20 || py > base + fmaxf(arc + 8, 38.f)) continue;   // curve either way, peek ellipse
+      const float shift = (e ? 1.f : -1.f)*(p.rx+6) - .5f;
+      int a = (int)floorf(center - half + shift), b = (int)ceilf(center + half + shift);
+      if (e) { if (a < p.split) a = p.split; } else if (b >= p.split) b = p.split - 1;
+      if (a <= b) { lo[n] = a; hi[n] = b; ++n; }
+    }
+  }
+  if (zRow) for (const auto &z : zs_) if (z.on && n < 8) {
+    const float sz = z.s + z.t * 8, zx = z.x + z.t * 22 + sinf(z.t * 3) * 8, zy = z.y - z.t * 30;
+    const float h = sz * .55f, wv = sz * .13f;
+    if (py < zy - h - wv - 1 || py > zy + wv + 1) continue;
+    lo[n] = (int)floorf(zx - wv - 1); hi[n] = (int)ceilf(zx + h + wv + 1); ++n;
+  }
+  for (int i = 1; i < n; ++i)                      // sort the few intervals by start
+    for (int j = i; j > 0 && lo[j] < lo[j-1]; --j) { int t = lo[j]; lo[j] = lo[j-1]; lo[j-1] = t; t = hi[j]; hi[j] = hi[j-1]; hi[j-1] = t; }
+  int x = x0;
+  for (int i = 0; i < n && x <= x1; ++i) {
+    int a = lo[i] > x ? lo[i] : x, b = hi[i] < x1 ? hi[i] : x1;
+    if (b < a) continue;
+    if (a > x) { renderFast(y, x, a - 1, out, step); out += step * (a - x); x = a; }
+    for (; x <= b; x++, out += step) *out = shade(x, y);
+  }
+  if (x <= x1) renderFast(y, x, x1, out, step);
+}
+
+void Eye::renderFast(int y, int x0, int x1, uint16_t *out, int step) const {
+  const Pre &p = p_;
   const float py = y + .5f;
   // Gleichmäßige Kantenglättung auch bei flachen Pupillen.
   const float aa = squash_==0 ? 1.f : fmaxf(1.f,pupilRatio_);
@@ -925,6 +962,31 @@ void Eye::renderRow(int y, int x0, int x1, uint16_t *out, int step) const {
     fillTo(last+1,irisD_);
   };
   const bool solidSpin = curSpiral_ && p.spiralA == 1 && !curHeart_;
+  // Heart or spiral without a pupil: the interior is plain iris except inside the mask box.
+  const bool maskOnly = !pupilOn && (curHeart_ || curSpiral_) && lid_ == 0 && !p.lowOn && p.madDip == 0;
+  int bx0 = 0, bx1 = -1, by0 = 0, by1 = -1;
+  if (maskOnly) {
+    bx0 = by0 = 1 << 20; bx1 = by1 = -(1 << 20);
+    if (curHeart_) {
+      bx0 = curHeart_->x0; bx1 = curHeart_->x0 + curHeart_->w - 1;
+      by0 = curHeart_->y0; by1 = curHeart_->y0 + curHeart_->h - 1;
+    }
+    if (curSpiral_) {                               // any quarter turn fits in a square
+      const Mask &m = *curSpiral_;
+      int ext = 0;
+      const int edge[4] = {m.x0, m.x0 + m.w - 1, m.y0, m.y0 + m.h - 1};
+      for (int v : edge) { int a = v < 0 ? -v : v; if (a > ext) ext = a; }
+      if (-ext < bx0) bx0 = -ext;
+      if (ext > bx1) bx1 = ext;
+      if (-ext < by0) by0 = -ext;
+      if (ext > by1) by1 = ext;
+    }
+  }
+  const bool rowHit = maskOnly && dy >= by0 && dy <= by1;
+  // Fully covered heart pixels are one dithered color per row phase.
+  uint16_t heartD[4] = {0, 0, 0, 0};
+  const bool solidHeart = curHeart_ && !curSpiral_ && p.heartA >= 1;
+  if (solidHeart) for (int k = 0; k < 4; ++k) heartD[k] = to565(p.heartC, k, y);
   for (int x = x0; x <= x1; x++, out += step) {
     const int e = x >= p.split;
     const Span &sp = spans_[y][e];
@@ -937,6 +999,19 @@ void Eye::renderRow(int y, int x0, int x1, uint16_t *out, int step) const {
       x=end;
       out-=step; // Schleifenkopf erhöht den Zeiger erneut.
       continue;
+    }
+    if (maskOnly && x >= sp.i0 && x <= sp.i1) {
+      const int hx0 = ax_[e] + bx0, hx1 = ax_[e] + bx1;
+      if (!(rowHit && x >= hx0 && x <= hx1)) {
+        int end = sp.i1 < x1 ? sp.i1 : x1;
+        if (!e && end >= p.split) end = p.split - 1;
+        const int to = (!rowHit || x > hx1) ? end : (hx0 - 1 < end ? hx0 - 1 : end);
+        if (to >= x) {
+          for (; x <= to; ++x, out += step) *out = irisD_[ybase + (x & 3)];
+          --x; out -= step;                          // the loop head advances again
+          continue;
+        }
+      }
     }
     const float yl = ylid_[x];
     if (py <= yl - .5f) { *out = 0; continue; }
@@ -979,6 +1054,7 @@ void Eye::renderRow(int y, int x0, int x1, uint16_t *out, int step) const {
     uint8_t ha = curHeart_ ? maskAt(curHeart_, dx, dy) : 0;
     if (lc == 0 && eyeCov == 1) {
       if (pc == 0 && !sa && !ha) { *out = irisD_[ybase + (x & 3)]; continue; }
+      if (solidHeart && ha == 255 && pc == 0) { *out = heartD[x & 3]; continue; }
       if ((pc == 1 && pupilFlat) || (solidSpin && sa == 255))  { *out = pupilD_[ybase + (x & 3)]; continue; }
     }
     float col[3] = {p.iris[0], p.iris[1], p.iris[2]};
