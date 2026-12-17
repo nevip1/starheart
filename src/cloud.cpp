@@ -223,7 +223,7 @@ static bool linkAccount(Login& next){
     show(spaced,"STAR.NEVIP.DEV",url);
   };
   uint32_t started=millis(),nextPoll=0;
-  int failures=0;
+  int failures=0,lastStatus=0;
   bool linked=false,cancelled=false;
   state.busy=true;show("GETTING CODE");
   while(!linked&&!cancelled&&millis()-started<600000&&failures<15){
@@ -231,10 +231,18 @@ static bool linkAccount(Login& next){
     delay(100);
     if(int32_t(millis()-nextPoll)<0)continue;
     nextPoll=millis()+3000;
-    if(WiFi.status()!=WL_CONNECTED){failures++;WiFi.reconnect();continue;}
+    if(WiFi.status()!=WL_CONNECTED){
+      failures++;lastStatus=-2;
+      Serial.printf("Link: Wi-Fi down (status %d), attempt %d\n",int(WiFi.status()),failures);
+      WiFi.reconnect();continue;
+    }
     cJSON* doc=nullptr;
     int status=post(code[0]?"poll":"start",next.token,"{}",&doc);
-    if(status!=200){failures++;continue;}
+    if(status!=200){
+      failures++;lastStatus=status;
+      Serial.printf("Link: %s failed with %d, attempt %d\n",code[0]?"poll":"start",status,failures);
+      continue;
+    }
     failures=0;
     auto flag=cJSON_GetObjectItemCaseSensitive(doc,"linked");
     const char* fresh=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(doc,"code"));
@@ -247,7 +255,9 @@ static bool linkAccount(Login& next){
   }
   state.pairing=false;state.busy=false;
   if(linked)return true;
-  show(cancelled?"CANCELLED":failures>=15?"LINK FAILED":"CODE EXPIRED","TAP SET UP TO RETRY");
+  char why[26]="TAP SET UP TO RETRY";
+  if(failures>=15)snprintf(why,sizeof why,lastStatus==-2?"WIFI DROPPED":lastStatus<0?"NO SERVER REPLY":"SERVER ERROR %d",lastStatus);
+  show(cancelled?"CANCELLED":failures>=15?"LINK FAILED":"CODE EXPIRED",why);
   return false;
 }
 static void pairDevice(){
