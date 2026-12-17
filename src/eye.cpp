@@ -946,6 +946,20 @@ void Eye::renderRow(int y, int x0, int x1, uint16_t *out, int step) const {
   if (x <= x1) renderFast(y, x, x1, out, step);
 }
 
+// Der ESP32-S3 hat weder Wurzel- noch Divisionsbefehl in Hardware: sqrtf und / kosten dort
+// hunderte Takte. Für die weichen Kantenpixel genügt 1/sqrt per Newton (drei Schritte, ~1 ulp).
+static inline float frsqrt(float v) {
+  uint32_t i; memcpy(&i, &v, 4);
+  i = 0x5f375a86u - (i >> 1);
+  float y; memcpy(&y, &i, 4);
+  const float h = .5f * v;
+  y = y * (1.5f - h * y * y);
+  y = y * (1.5f - h * y * y);
+  y = y * (1.5f - h * y * y);
+  return y;
+}
+static inline float fsqrt(float v) { return v > 0 ? v * frsqrt(v) : 0.f; }
+
 // Zeilen mit Schrittweite 1 zweipixelweise (32 Bit) schreiben: auf dem ESP32-S3 sind die
 // Einzelpixel-Schleifen sonst der Engpass. pal zeigt auf die 4 Dither-Farben der Zeile.
 static inline void fillRun(uint16_t *&out, int step, int x, int n, const uint16_t *pal) {
@@ -1001,7 +1015,7 @@ void Eye::renderFast(int y, int x0, int x1, uint16_t *out, int step) const {
       float outer = sqrtf(prOut2-fy2), inner = sqrtf(fmaxf(0,prIn2-fy2));
       auto edgeTo = [&](int end) {
         for (; x < end && x <= last; ++x, out += step) {
-          float dx=x-cx, a=clamp01(.5f+(prr_-sqrtf(dx*dx+fy2))*invAA);
+          float dx=x-cx, a=clamp01(.5f+(prr_-fsqrt(dx*dx+fy2))*invAA);
           float rgb[3] = {p.iris[0],p.iris[1],p.iris[2]};
           mix3(rgb,p.white,a);
           *out = to565(rgb,x,y);
@@ -1092,15 +1106,15 @@ void Eye::renderFast(int y, int x0, int x1, uint16_t *out, int step) const {
       float e2 = ex * ex + ey * ey;
       if (e2 >= p.eOut2) { *out = 0; continue; }
       if (e2 > p.eIn2) {
-        float ee = sqrtf(e2), gxx = ex * p.irx, gyy = ey * p.iry;
-        eyeCov = clamp01(.5f - (ee - 1) / (sqrtf(gxx * gxx + gyy * gyy) / ee));
+        float ee = fsqrt(e2), gxx = ex * p.irx, gyy = ey * p.iry;
+        eyeCov = clamp01(.5f - (ee - 1) * ee * frsqrt(gxx * gxx + gyy * gyy));
       }
     }
     // Pupille (genau gerechnet), Spirale und Herz (aus Masken)
     float pc = 0;
     if (pupilOn) {
       float fx = x - af_[e], d2 = fx * fx + fy2;
-      if (d2 < prOut2) pc = d2 <= prIn2 ? 1.f : clamp01((prr_-sqrtf(d2))*invAA+.5f);
+      if (d2 < prOut2) pc = d2 <= prIn2 ? 1.f : clamp01((prr_-fsqrt(d2))*invAA+.5f);
     }
     if(wink_>0&&winkSide_==(e?1:-1))pc*=clamp01((.72f-wink_)*2.5f);
     const int dx = x - ax_[e];
