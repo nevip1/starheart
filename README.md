@@ -51,16 +51,16 @@ Bewegen oder Berühren weckt es auf. Die Zs verschwinden sofort, die Augen öffn
 
 ### Einstellungen und microSD
 
-Das Startmenü zeigt neun Symbole. Mit HOME geht es zur Übersicht, mit DONE zurück zum Gesicht. CLOCK öffnet die Routinen, FEEL die Empfindlichkeit, ALIGN die Kalibrierung. LIVE zeigt den Status von Touch und Bewegungssensor, drei Beschleunigungsachsen in mg und die Drehgeschwindigkeit in Grad pro Sekunde.
+Das Startmenü zeigt vier Karten mit dem aktuellen Wert: LOOK (Augenfarbe und Helligkeit), SLEEP (Schlafzeit, Rock to Sleep, Face Down Sleep, Uhr), MOTION (Schütteln, Streicheln, Richtungen) und ONLINE (Wi-Fi, SYNC NOW, Konto). Darunter die Kürzel LIVE, CLIPS, LOCK und OFF, unten DONE zurück zum Gesicht. In den Seiten HOME zurück zur Übersicht, seitlich wischen oder die Pfeile wechseln zwischen LOOK, SLEEP, MOTION und CLIPS. LIVE zeigt den Status von Touch und Bewegungssensor, drei Beschleunigungsachsen in mg und die Drehgeschwindigkeit in Grad pro Sekunde.
 
-- POCKET sperrt die Eingaben und schaltet das Display aus. Zum Entsperren BOOT mindestens 650 ms halten und loslassen oder zweimal innerhalb von 2,2 Sekunden von unten nach oben über das ganze Display streichen.
+- LOCK (Pocket) sperrt die Eingaben und schaltet das Display aus. Zum Entsperren BOOT mindestens 650 ms halten und loslassen oder zweimal innerhalb von 2,2 Sekunden von unten nach oben über das ganze Display streichen.
 - OFF → POWER OFF speichert den Zustand und versetzt den ESP32 in Tiefschlaf. BOOT weckt ihn. Bei reiner USB-Versorgung startet er nach Trennen und Wiederanschließen neu. Mit Akku ist kein automatisches Aufwachen am Ladegerät implementiert. Falls die Weckquelle nicht eingerichtet werden kann, greift die Taschensperre. BOOT sollte im Gehäuse erreichbar bleiben.
 
 Die Einstellungen werden im internen Flash gespeichert, sobald das Menü verlassen wird. Keine SD-Karte notwendig.
 
 - Vom oberen Displayrand nach unten wischen oder 2 Sekunden ruhig halten. Der Fortschrittsring füllt sich ab 240 ms im Uhrzeigersinn und das Menü öffnet automatisch. Loslassen oder Ziehen bricht den Ring ab. Im Menü seitlich wischen oder die Pfeile antippen. Farben und Werte direkt antippen. DONE speichert und schließt.
-- EYES zeigt die gewählte Farbe sofort an. DISPLAY bietet Helligkeit und Schlafzeit. SD CARD prüft beim Öffnen die Karte und zeigt die Kapazität in MiB. RESCAN prüft erneut über ESP-IDF SDSPI. MOUNT FAILED bedeutet, dass die Karte nicht eingebunden werden konnte.
-- DIRECTIONS → CALIBRATE. Display zu dir halten, USB-C nacheinander nach unten, rechts, oben, links und wieder nach unten drehen. Jede Position knapp eine Sekunde ruhig halten, bis der Ring voll ist. CANCEL verwirft den Versuch. SAVED bestätigt die Speicherung im Flash, SESSION ONLY gilt nur bis zum Neustart. CHECK SENSOR bedeutet, dass aktuell keine Sensordaten verfügbar sind.
+- LOOK zeigt die gewählte Farbe sofort und darunter Helligkeit als fünf Balken. SLEEP bietet die Schlafzeit. CLIPS prüft beim Öffnen die SD-Karte und zeigt die Kapazität in MiB. RESCAN CARD prüft erneut über ESP-IDF SDSPI. NO CARD bedeutet, dass die Karte nicht eingebunden werden konnte.
+- MOTION → DIRECTIONS → CALIBRATE. Display zu dir halten, USB-C nacheinander nach unten, rechts, oben, links und wieder nach unten drehen. Jede Position knapp eine Sekunde ruhig halten, bis der Ring voll ist. CANCEL verwirft den Versuch. SAVED bestätigt die Speicherung im Flash, SESSION ONLY gilt nur bis zum Neustart. CHECK SENSOR bedeutet, dass aktuell keine Sensordaten verfügbar sind.
 - Kopfüber bauen sich nach knapp zwei Sekunden kreisende Blicke und Spiralen auf. Nach dem Aufrichten klingen sie innerhalb von rund drei Sekunden ab. Mehrere Bewegungswerte können den Stern auch ohne Drehung wecken. Bei 1,8 Sekunden identischen Rohwerten versucht die Firmware, den Sensor neu zu starten. Mit `i` lässt sich der Zähler prüfen.
 - BOOT-Taste: im laufenden Betrieb mindestens 650 ms halten und loslassen, um das Menü zu öffnen. Kurz drücken = weiter, halten = Wert ändern. Bei **DONE** halten = speichern und zurück. Beim Einschalten/Reset nicht gedrückt halten.
 - Serial Monitor: `m` öffnen/schließen, `n` weiter, `+` ändern.
@@ -78,11 +78,11 @@ Alle 5 Sekunden zeigt die Konsole die Anzahl tatsächlich gezeichneter Bilder, Z
 
 ### Alltag und Uhr
 
-- Unter ROUTINES auf SET CLOCK oder die Uhrzeit tippen. Mit Plus und Minus Jahr, Monat, Tag, Stunde und Minute einstellen, NEXT und am Ende SAVE wählen. Alternativ im Serial Monitor `TYYYYMMDDhhmm` als eine Nachricht senden. Die Uhr läuft in Ortszeit, Sommerzeit bei Bedarf manuell korrigieren. Ohne gültige Uhr entfallen Nachtmodus und Kalenderereignisse.
+- Unter SLEEP auf die Zeile CLOCK tippen. Mit Plus und Minus Jahr, Monat, Tag, Stunde und Minute einstellen, NEXT und am Ende SAVE wählen. Alternativ im Serial Monitor `TYYYYMMDDhhmm` als eine Nachricht senden. Die Uhr läuft in Ortszeit, Sommerzeit bei Bedarf manuell korrigieren. Ohne gültige Uhr entfallen Nachtmodus und Kalenderereignisse.
 - Von 22 bis 7 Uhr schläft der Stern lieber und bittet nicht um Aufmerksamkeit. Wiederholtes Wecken innerhalb von 110 Sekunden macht ihn mürrisch. Am 14. Februar, 31. Oktober, 24.–26. Dezember und zum Jahreswechsel gibt es kurze Animationen im Leerlauf.
-- SENSORS stellt Schütteln und Streicheln getrennt ein. Ein Auge antippen, einen Kreis ziehen oder mehrfach langsam über eine Seite streicheln. Schnelle Striche kitzeln. Bindung, bevorzugte Seite und letzter Feiertag werden bei Änderungen in Ruhe gespeichert, frühestens nach 30 Sekunden und höchstens alle 30 Sekunden. Direktes Ausschalten kann die jüngste Änderung verlieren.
-- ROCK TO SLEEP ist zunächst aus. Erst 1,5 Sekunden still halten, dann langsam wie ein Pendel bewegen. Sechs Richtungswechsel mit jeweils 0,62 bis 1,65 Sekunden Abstand. Beim Tragen ausgeschaltet lassen. Schnelles Drehen um die Displayachse macht den Stern schwindelig.
-- Die automatische Abschaltung mit dem Display nach unten ist optional. Unter CLOCK → SET FACE DOWN SLEEP den Stern mit dem Display nach oben flach auf den Tisch legen und 1,5 Sekunden ruhig halten. Erneutes Antippen deaktiviert die Funktion.
+- MOTION stellt Schütteln und Streicheln getrennt ein. Ein Auge antippen, einen Kreis ziehen oder mehrfach langsam über eine Seite streicheln. Schnelle Striche kitzeln. Bindung, bevorzugte Seite und letzter Feiertag werden bei Änderungen in Ruhe gespeichert, frühestens nach 30 Sekunden und höchstens alle 30 Sekunden. Direktes Ausschalten kann die jüngste Änderung verlieren.
+- ROCK TO SLEEP (Schalter unter SLEEP) ist zunächst aus. Erst 1,5 Sekunden still halten, dann langsam wie ein Pendel bewegen. Sechs Richtungswechsel mit jeweils 0,62 bis 1,65 Sekunden Abstand. Beim Tragen ausgeschaltet lassen. Schnelles Drehen um die Displayachse macht den Stern schwindelig.
+- Die automatische Abschaltung mit dem Display nach unten ist optional. Unter SLEEP den Schalter FACE DOWN SLEEP einschalten, den Stern mit dem Display nach oben flach auf den Tisch legen und 1,5 Sekunden ruhig halten. Erneutes Antippen schaltet die Funktion aus.
 - Die Augen wandern alle 47 Sekunden um wenige Pixel. Die Firmware passt die Bildrate an die gemessene Zeichenzeit an und lässt die Pupillen über gedämpfte Federn vor der Augenform reagieren.
 
 ### Mit der Zeit
@@ -94,7 +94,7 @@ Alle 5 Sekunden zeigt die Konsole die Anzahl tatsächlich gezeichneter Bilder, Z
 
 ### Eigene SD-Animation
 
-Die Datei [eyes.txt](sd/eyes.txt) ins Hauptverzeichnis der FAT32-Karte kopieren. SD CARD öffnen, auf CLIP LOADED achten und mit DONE zurückgehen. Der letzte gültige Clip wird im Flash gespeichert, erscheint gelegentlich im Leerlauf und lässt sich mit `P` testen. SESSION ONLY bedeutet, dass der Import nur bis zum Neustart gilt. Ein ungültiger Clip ersetzt den bisherigen nicht.
+Die Datei [eyes.txt](sd/eyes.txt) ins Hauptverzeichnis der FAT32-Karte kopieren. CLIPS öffnen, auf CLIP LOADED achten und mit DONE zurückgehen. Der letzte gültige Clip wird im Flash gespeichert, erscheint gelegentlich im Leerlauf und lässt sich mit `P` testen. SESSION ONLY bedeutet, dass der Import nur bis zum Neustart gilt. Ein ungültiger Clip ersetzt den bisherigen nicht.
 
 Erste Zeile `STARHEART1`, dann 3 bis 48 Zeilen mit sechs Ganzzahlen je Zeile im Format `ms,x,y,Größe,Oberlid,Unterlid`. Beginn bei 0 ms, mindestens 50 ms Abstand, maximal 12000 ms. Blick jeweils −100 bis 100, Größe 55 bis 125, Oberlid 0 bis 80, Unterlid 0 bis 50, beide zusammen höchstens 90. Die Karte enthält nur Daten. WLAN, Konten und drahtlose Updates sind nicht aktiv.
 

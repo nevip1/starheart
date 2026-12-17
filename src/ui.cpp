@@ -63,7 +63,7 @@ static void editField(int dir){
   if(v>hi[field])v=lo[field];
   while(draft.day>28&&!draft.valid())--draft.day;
 }
-void showClock(Calendar value){date=value;if(inMenu&&item>=7)redraw=true;}
+void showClock(Calendar value){date=value;if(inMenu)redraw=true;}
 static void setGain(int shift,unsigned index){
   settings.reserved=(settings.reserved&~(3<<shift))|(((index+2)%3)<<shift);
 }
@@ -218,7 +218,7 @@ bool gravity(bool ok,float x,float y,float z,float dt,float &ux,float &uy,float 
 }
 void calibrationDone(bool saved){guiding=false;result=saved?1:-1;redraw=true;}
 bool enter() {
-  learning=false;guiding=false;result=0;
+  learning=false;guiding=false;result=0;field=-1;
   if(!alloc()) return false;
   view=View::Home;request=Request::None;
   inMenu=true; buttonFocus=false; item=0; redraw=true; return true;
@@ -240,14 +240,25 @@ bool dirty() {
   if(view==View::Cloud){
     auto now=cloud::screen();
     if(memcmp(&now,&displayed,sizeof now)!=0)return true;
+  }else if(view==View::Home){
+    auto now=cloud::screen();
+    if(memcmp(&now,&displayed,sizeof now)!=0)return true;
   }
   return redraw;
 }
-// Six touch pages. BOOT/serial can still focus every control independently.
-static const int pages[]={0,1,1,2,3,4,4,5,5,5};
+// Four grouped pages. BOOT/serial can still focus every control in turn.
+// Items: 0 color, 1 brightness | 2 sleep timer, 3 rock, 4 face down, 5 clock |
+//        6 shake, 7 petting, 8 directions | 9 SD clips | 10 DONE.
+static const int pages[]={0,0,1,1,1,1,2,2,2,3,3};
+static const int pageStart[]={0,2,6,9};
+static const int Items=11,Pages=4;
+// Vertical extent of every control, shared by drawing and touch.
+static const int rowTop[]   ={152,208, 52,119,164,209, 52,119,186, 186, 0};
+static const int rowHeight[]={ 56, 44, 62, 40, 40, 40, 62, 62, 58,  58, 0};
+static void openClock(){draft=date.valid()?date:Calendar{2026,1,1,12,0};field=0;clockError=false;}
 static void focus(unsigned n) {
   item=n; result=0; redraw=true;
-  if(item==3) scanCard();
+  if(item==9) scanCard();
 }
 bool action(Action a) {
   if(learning){learning=false;redraw=true;return false;}
@@ -260,17 +271,18 @@ bool action(Action a) {
   if(a==Action::Back)return true;
   if(view!=View::Detail){view=View::Detail;focus(0);buttonFocus=true;return false;}
   buttonFocus=true;
-  if(a==Action::Next) focus((item+1)%10);
+  if(a==Action::Next) focus((item+1)%Items);
   else switch(item) {
     case 0: cloud::localColor();settings.color=(settings.color+1)%5;break;
     case 1: settings.brightness=(settings.brightness+1)%5;break;
     case 2: settings.sleep=(settings.sleep+1)%4;break;
-    case 3: scanCard();break;
-    case 4: startGuide();break;
-    case 5: case 6:{int shift=(item-5)*2;setGain(shift,(sensitivity(shift)+1)%3);break;}
-    case 7:settings.reserved^=16;break;
-    case 8:toggleFlat();break;
-    case 9:return true;
+    case 3: settings.reserved^=16;break;
+    case 4: toggleFlat();break;
+    case 5: openClock();break;
+    case 6: case 7:{int shift=(item-6)*2;setGain(shift,(sensitivity(shift)+1)%3);break;}
+    case 8: startGuide();break;
+    case 9: scanCard();break;
+    case 10:return true;
   }
   redraw=true;return false;
 }
@@ -286,14 +298,18 @@ bool gesture(int x,int y,int endX,int endY) {
   if(view!=View::Detail){
     if(abs(dx)>28||abs(dy)>28||x<0||x>=320||y<0||y>=320)return false;
     if(view==View::Home){
-      if(y>=263){
-        if(x<160){view=View::Cloud;removing=false;return false;}
-        return true;
+      if(y>=258)return true;
+      if(y>=206){
+        int chip=(x-4)/78;
+        if(chip==1){view=View::Detail;focus(9);}
+        else if(chip==0)view=View::Live;
+        else if(chip==2)view=View::Lock;
+        else if(chip==3)view=View::Power;
+        return false;
       }
-      int tile=(y/87)*3+x*3/320;
-      const unsigned order[]={0,1,7,5,4,3};
-      if(tile<6){view=View::Detail;focus(order[tile]);}
-      else view=tile==6?View::Live:tile==7?View::Lock:View::Power;
+      int card=(y>=104?2:0)+(x>=158?1:0);
+      if(card==3){view=View::Cloud;removing=false;}
+      else{const unsigned first[]={0,2,6};view=View::Detail;focus(first[card]);}
     }else if(view==View::Cloud){
       if(displayed.busy)return false;
       if(displayed.portal){
@@ -345,10 +361,9 @@ bool gesture(int x,int y,int endX,int endY) {
     return false;
   }
   bool swipe=abs(dx)>=48 && abs(dx)>abs(dy);
-  if(swipe || (abs(dx)<25 && abs(dy)<25 && y>=-10 && y<59 && (x<61 || x>=259))) {
+  if(swipe || (abs(dx)<25 && abs(dy)<25 && y>=-10 && y<50 && (x<61 || x>=259))) {
     int direction=swipe?(dx<0?1:-1):(x<61?-1:1);
-    const unsigned start[]={0,1,3,4,5,7};
-    focus(start[(page+direction+6)%6]);return false;
+    focus(pageStart[(page+direction+Pages)%Pages]);return false;
   }
   if(abs(dx)>30 || abs(dy)>30)return false;
   if(y>=251&&y<320){
@@ -356,34 +371,56 @@ bool gesture(int x,int y,int endX,int endY) {
     return x>=166&&x<320;
   }
   if(x<0 || x>=320)return false;
-  if(page==0 && y>=167 && y<=240){cloud::localColor();settings.color=x/64;}
-  if(page==1) {
-    if(y>=83 && y<148) {settings.brightness=x/64;item=1;}
-    if(y>=181 && y<245) {settings.sleep=x/80;item=2;}
-  }
-  if(page==4){
-    if(y>=83&&y<148){setGain(0,x*3/320);item=5;}
-    if(y>=181&&y<245){setGain(2,x*3/320);item=6;}
-  }
-  if(page==5){
-    if(y>=53&&y<115){
-      draft=date.valid()?date:Calendar{2026,1,1,12,0};field=0;clockError=false;
-    }
-    if(y>=116&&y<174){settings.reserved^=16;item=7;}
-    if(y>=182&&y<245){toggleFlat();item=8;}
-  }
-  if(page==3 && y>=160 && y<245)startGuide();
-  if(page==2 && y>=160 && y<245)focus(3);
+  auto in=[&](int i){return y>=rowTop[i]&&y<rowTop[i]+rowHeight[i];};
+  auto clampi=[](int v,int lo,int hi){return v<lo?lo:v>hi?hi:v;};
+  auto seg=[&](int n){return clampi((x-18)*n/284,0,n-1);};
+  if(page==0){
+    if(in(0)){cloud::localColor();settings.color=clampi(x/64,0,4);item=0;}
+    else if(in(1)&&x>=44){settings.brightness=clampi((x-56)*5/252,0,4);item=1;}
+  }else if(page==1){
+    if(in(2)){settings.sleep=seg(4);item=2;}
+    else if(in(3)){settings.reserved^=16;item=3;}
+    else if(in(4)){toggleFlat();item=4;}
+    else if(in(5)){openClock();item=5;}
+  }else if(page==2){
+    if(in(6)){setGain(0,seg(3));item=6;}
+    else if(in(7)){setGain(2,seg(3));item=7;}
+    else if(in(8)){startGuide();item=8;}
+  }else if(in(9)){item=9;scanCard();}
   return false;
 }
-static void pill(int x,int y,int w,int h,uint16_t color) {
-  float r=h*.5f;
+// Blend two RGB565 colors, t=0..256 moves from a to b.
+static uint16_t mix(uint16_t a,uint16_t b,int t) {
+  int r=((a>>11)*(256-t)+(b>>11)*t)>>8;
+  int g=(((a>>5)&63)*(256-t)+((b>>5)&63)*t)>>8;
+  int c=((a&31)*(256-t)+(b&31)*t)>>8;
+  return uint16_t(r<<11|g<<5|c);
+}
+static void blend(int x,int y,uint16_t c,int cover) {
+  if(x<0||y<0||x>=Size||y>=Size||cover<=0)return;
+  uint16_t &d=canvas[y*Size+x];
+  d=cover>=256?c:mix(d,c,cover);
+}
+// Rounded rectangle with smoothed left and right edges.
+static void rrect(int x,int y,int w,int h,float r,uint16_t color) {
+  if(w<=0||h<=0)return;
+  if(r>h*.5f)r=h*.5f;
+  if(r>w*.5f)r=w*.5f;
   for(int j=0;j<h;++j) {
-    float dy=j+.5f-r;
-    int pad=(int)(r-sqrtf(r*r-dy*dy)+.5f);
-    rect(x+pad,y+j,w-2*pad,1,color);
+    int yy=y+j;
+    if(yy<0||yy>=Size)continue;
+    float d=0;
+    if(j+.5f<r)d=r-j-.5f;
+    else if(j+.5f>h-r)d=j+.5f-(h-r);
+    float inset=d>0?r-sqrtf(fmaxf(0.f,r*r-d*d)):0.f;
+    int whole=int(inset);
+    int cover=int((1.f-(inset-whole))*256);
+    for(int i=max(0,x+whole+1);i<min(Size,x+w-whole-1);++i)canvas[yy*Size+i]=color;
+    blend(x+whole,yy,color,cover);
+    if(w>1)blend(x+w-1-whole,yy,color,cover);
   }
 }
+static void pill(int x,int y,int w,int h,uint16_t color) {rrect(x,y,w,h,h*.5f,color);}
 static void textAt(int cx,int cy,const char *s,uint16_t color,int scale=2) {
   int x=cx-((int)strlen(s)*6-1)*scale/2;
   for(;*s;++s,x+=6*scale) {
@@ -394,11 +431,25 @@ static void textAt(int cx,int cy,const char *s,uint16_t color,int scale=2) {
       if(font[k][j]&(16>>i))rect(x+i*scale,cy-7*scale/2+j*scale,scale,scale,color);
   }
 }
-static void choices(int y,const char *const *names,int count,int selected) {
-  for(int i=0;i<count;++i) {
-    int left=i*320/count,right=(i+1)*320/count;
-    pill(left+2,y,right-left-4,48,i==selected?0x351B:0x10E5);
-    textAt((left+right)/2,y+24,names[i],i==selected?0:Ink);
+static void disc(int x,int y,int r,uint16_t c){pill(x-r,y-r,2*r,2*r,c);}
+static int textWidth(const char *s,int scale){return (int(strlen(s))*6-1)*scale;}
+static void textLeft(int x,int cy,const char *s,uint16_t color,int scale=2){textAt(x+textWidth(s,scale)/2,cy,s,color,scale);}
+static void textRight(int x,int cy,const char *s,uint16_t color,int scale=2){textAt(x-textWidth(s,scale)/2,cy,s,color,scale);}
+// Palette for the redesigned settings.
+static constexpr uint16_t Card=0x10E5, CardHi=0x2189, Green=0x57CD;
+static const uint16_t accents[]={0xFEC9,0xB49F,0x57CD,0x6DDF,0xFCF4,0x47F7,0x95BE,0xFAF0};
+static void card(int x,int y,int w,int h,uint16_t color=Card){rrect(x,y,w,h,16,color);}
+static void toggle(int x,int cy,bool on,uint16_t accent){
+  pill(x,cy-15,54,30,on?accent:0x31A6);
+  disc(x+(on?39:15),cy,11,on?0:0x9CF3);
+}
+// Equal-width choices inside x 18..302.
+static void segments(int y,int h,const char *const *names,int count,int selected,uint16_t accent){
+  const int gap=4,w=(284-gap*(count-1))/count;
+  for(int i=0;i<count;++i){
+    int x=18+i*(w+gap);
+    pill(x,y,w,h,i==selected?accent:CardHi);
+    textAt(x+w/2,y+h/2,names[i],i==selected?0:Ink);
   }
 }
 static void paintGuide(){
@@ -423,7 +474,6 @@ static void paintGuide(){
   textAt(160,235,offline?"CHECK SENSOR":compass.held>0?"HOLD STILL":step?"TURN THE STAR":"FACE SCREEN TO YOU",offline?0xFC88:Blue);
   pill(71,260,178,54,0x1949);textAt(160,287,"CANCEL",Ink);
 }
-static void disc(int x,int y,int r,uint16_t c){pill(x-r,y-r,2*r,2*r,c);}
 static void glyph(int id,int x,int y,uint16_t c,uint16_t bg){
   auto dot=[&](int a,int b,int r){disc(x+a,y+b,r,c);};
   switch(id){
@@ -437,19 +487,43 @@ static void glyph(int id,int x,int y,uint16_t c,uint16_t bg){
     case 6:for(int i=-2;i<=2;i++)dot(i*8,(i*i-2)*4,4);break;
     case 7:dot(0,-5,12);disc(x,y-5,8,bg);rect(x-15,y-3,30,19,c);disc(x,y+5,3,bg);break;
     case 8:dot(0,1,16);disc(x,y+1,12,bg);rect(x-7,y-17,14,12,bg);rect(x-2,y-18,4,18,c);break;
+    case 9:for(int i=0;i<4;i++){int h=7+i*7;rect(x-16+i*9,y+14-h,6,h,c);}break;
   }
 }
 static void paintHub(){
-  const char *names[]={"EYES","DISPLAY","CLOCK","FEEL","ALIGN","SD CARD","LIVE","POCKET","OFF"};
-  const uint16_t tint[]={0x6D5F,0xFEC9,0xB49F,0x62FF,0x57CD,0xFCF4,0x47F7,0x95BE,0xFAF0};
-  for(int i=0;i<9;i++){
-    int x=53+(i%3)*107,y=27+i/3*87;
-    uint16_t bg=(tint[i]>>3)&0x18E3;
-    disc(x,y,25,bg);glyph(i,x,y,tint[i],bg);
-    textAt(x,y+39,names[i],Ink);
+  static const char *sleepTimes[]={"15S","45S","2M","5M"};
+  static const char *feel[]={"LOW","MID","HIGH"};
+  static const char *colorNames[]={"SAPPHIRE","ICE BLUE","VIOLET","JADE","CHERRY"};
+  displayed=cloud::screen();
+  EyeConfig shown;apply(shown);
+  const bool store=shown.colIris!=colors[settings.color]||shown.colWhite!=(settings.color==4?cream:0);
+  char value[4][16];
+  snprintf(value[0],sizeof value[0],"%s",store?"STORE":colorNames[settings.color]);
+  snprintf(value[1],sizeof value[1],"AFTER %s",sleepTimes[settings.sleep]);
+  snprintf(value[2],sizeof value[2],"SHAKE %s",feel[sensitivity(0)]);
+  const bool online=displayed.linked&&!strcmp(displayed.title,"ONLINE");
+  snprintf(value[3],sizeof value[3],"%.11s",online?displayed.line:displayed.linked?displayed.title:"SET UP");
+  const char *titles[]={"LOOK","SLEEP","MOTION","ONLINE"};
+  const int glyphs[]={0,2,3,9},accent[]={0,1,2,3};
+  for(int i=0;i<4;i++){
+    int x=i%2?162:8,y=i/2?106:4;
+    uint16_t tone=accents[accent[i]];
+    card(x,y,150,96,mix(0,tone,46));
+    disc(x+34,y+27,21,mix(0,tone,80));
+    glyph(glyphs[i],x+34,y+27,tone,mix(0,tone,80));
+    textLeft(x+14,y+60,titles[i],Ink,3);
+    textLeft(x+14,y+82,value[i],mix(Quiet,tone,150));
   }
-  pill(20,267,134,50,0x1930);textAt(87,292,"WIFI",0x6DDF);
-  pill(166,267,134,50,0x1930);textAt(233,292,"DONE",Ink);
+  // Live status light on the ONLINE card.
+  disc(288,124,6,online?Green:displayed.update?0xFEC9:0x4A69);
+  const char *chips[]={"LIVE","CLIPS","LOCK","OFF"};
+  const uint16_t tones[]={0x47F7,0xFCF4,0x95BE,0xFAF0};
+  for(int i=0;i<4;i++){
+    int x=8+i*78;
+    pill(x,208,72,44,mix(0,tones[i],46));
+    textAt(x+36,230,chips[i],tones[i]);
+  }
+  pill(60,262,200,50,Blue);textAt(160,287,"DONE",0,3);
 }
 static void paintSetup(const cloud::Screen& s){
   if(setupPage==2){
@@ -587,65 +661,78 @@ void paintMenu() {
     return;
   }
   int page=pages[item];
-  const char *titles[]={"EYES","DISPLAY","SD CARD","DIRECTIONS","SENSORS","ROUTINES"};
+  static const char *titles[]={"LOOK","SLEEP","MOTION","CLIPS"};
+  const uint16_t tone=accents[page==3?4:page];
   const char *names[]={"SAPPHIRE","ICE BLUE","VIOLET","JADE","CHERRY"};
-  const char *levels[]={"25","45","65","85","100"};
   const char *times[]={"15S","45S","2M","5M"};
+  const char *feel[]={"LOW","NORMAL","HIGH"};
 
-  label(titles[page],10,3,Ink);
-  for(int i=0;i<6;++i)pill(109+i*18,42,12,6,i==page?Blue:0x2988);
+  textAt(160,22,titles[page],tone,3);
+  for(int i=0;i<Pages;++i)pill(127+i*18,42,12,6,i==page?tone:0x2988);
   for(int side:{-1,1}) {
     int cx=160+side*132;
-    pill(cx-22,2,44,44,0x10E5);
+    pill(cx-22,2,44,44,Card);
     for(int j=-9;j<=9;++j)rect(cx+side*(4-abs(j))-2,24+j,5,2,Ink);
   }
   if(page==0) {
     EyeConfig shown;apply(shown);
     bool downloaded=shown.colIris!=colors[settings.color]||shown.colWhite!=(settings.color==4?cream:0);
+    card(8,52,304,96,mix(0,shown.colIris,40));
     for(int side:{-1,1}) {
-      int cx=160+side*40;
-      pill(cx-37,62,74,74,shown.colIris);
-      pill(cx-20-side*9,82,40,40,shown.colWhite);
+      int cx=160+side*38;
+      pill(cx-31,60,62,62,shown.colIris);
+      pill(cx-16-side*8,76,32,32,shown.colWhite);
     }
-    label(downloaded?"STORE":names[settings.color],148,2,Ink);
+    textAt(160,136,downloaded?"FROM THE STORE":names[settings.color],Ink);
     for(int i=0;i<5;++i) {
-      int x=i*64;
-      if(!downloaded&&settings.color==i) {pill(x+3,177,58,58,Ink);pill(x+6,180,52,52,0);}
-      pill(x+10,184,44,44,colors[i]);
-      if(i==int(preferred))disc(x+32,243,4,0xFEC9);
+      int cx=32+i*64;
+      if(!downloaded&&settings.color==i){disc(cx,178,25,Ink);disc(cx,178,22,0);}
+      disc(cx,178,19,colors[i]);
+      if(i==int(preferred))disc(cx,206,3,0xFEC9);
+    }
+    glyph(1,28,230,tone,0);
+    for(int i=0;i<5;++i){
+      int h=10+i*5;
+      pill(56+i*52,242-h,46,h,i<=int(settings.brightness)?mix(tone,0xFFFF,i*20):CardHi);
     }
   } else if(page==1) {
-    label("BRIGHTNESS",64,2,item==1?Blue:Ink);choices(91,levels,5,settings.brightness);
-    label("SLEEP AFTER",164,2,item==2?Blue:Ink);choices(190,times,4,settings.sleep);
-  } else if(page==4){
-    const char *names[]={"LOW","NORMAL","HIGH"};
-    label("SHAKE",64,2,Ink);choices(91,names,3,sensitivity(0));
-    label("PETTING",164,2,Ink);choices(190,names,3,sensitivity(2));
-  } else if(page==5){
-    char info[32]="SET CLOCK";
-    if(date.valid())snprintf(info,sizeof info,"%02d %02d %04d   %02dH%02d",date.day,date.month,date.year,date.hour,date.minute);
-    pill(8,60,304,48,0x1949);textAt(160,84,info,Ink);
-    pill(8,118,304,52,0x1949);textAt(160,144,rocking()?"ROCK TO SLEEP ON":"ROCK TO SLEEP OFF",rocking()?0x56D5:Ink);
-    pill(8,186,304,52,0x1949);textAt(160,212,settings.reserved&64?"FACE DOWN SLEEP ON":"SET FACE DOWN SLEEP",Blue);
-  } else if(page==3){
-    textAt(160,94,result==1?"SAVED":result<0?"SESSION ONLY":"USB DOWN",result==1?0x56D5:Ink,3);
-    textAt(160,135,"SCREEN FACING YOU",Quiet);
-    pill(38,170,244,62,0x1949);textAt(160,201,"CALIBRATE",Blue,3);
+    card(8,rowTop[2],304,rowHeight[2]);
+    textLeft(22,rowTop[2]+14,"SLEEP AFTER",Quiet);
+    segments(rowTop[2]+28,28,times,4,settings.sleep,tone);
+    card(8,rowTop[3],304,rowHeight[3]);
+    textLeft(22,rowTop[3]+20,"ROCK TO SLEEP",Ink);toggle(244,rowTop[3]+20,rocking(),tone);
+    card(8,rowTop[4],304,rowHeight[4]);
+    textLeft(22,rowTop[4]+20,"FACE DOWN SLEEP",Ink);toggle(244,rowTop[4]+20,settings.reserved&64,tone);
+    card(8,rowTop[5],304,rowHeight[5]);
+    char info[24]="NOT SET";
+    if(date.valid())snprintf(info,sizeof info,"%02d.%02d.%04d %02d.%02d",date.day,date.month,date.year,date.hour,date.minute);
+    textLeft(22,rowTop[5]+20,"CLOCK",Ink);textRight(298,rowTop[5]+20,info,tone);
+  } else if(page==2){
+    card(8,rowTop[6],304,rowHeight[6]);
+    textLeft(22,rowTop[6]+14,"SHAKE",Quiet);
+    segments(rowTop[6]+28,28,feel,3,sensitivity(0),tone);
+    card(8,rowTop[7],304,rowHeight[7]);
+    textLeft(22,rowTop[7]+14,"PETTING",Quiet);
+    segments(rowTop[7]+28,28,feel,3,sensitivity(2),tone);
+    card(8,rowTop[8],304,rowHeight[8]);
+    textLeft(22,rowTop[8]+29,"DIRECTIONS",Ink);
+    pill(172,rowTop[8]+9,128,40,tone);
+    textAt(236,rowTop[8]+29,result==1?"SAVED":result<0?"SESSION ONLY":"CALIBRATE",0);
   } else {
     char info[28];
     if(sdReady)snprintf(info,sizeof(info),"%u MIB",capacity);
-    else snprintf(info,sizeof(info),"%s","MOUNT FAILED");
-    label(info,85,3,sdReady?0x56D5:0xFC88);
-    label(status,130,2,Ink);
-    pill(46,170,228,62,0x10E5);textAt(160,201,"RESCAN",Blue,3);
+    else snprintf(info,sizeof(info),"%s","NO CARD");
+    card(8,56,304,120,mix(0,tone,36));
+    glyph(5,56,102,tone,mix(0,tone,36));
+    textAt(204,92,info,sdReady?Green:0xFC88,3);
+    textAt(204,128,status,Ink);
+    card(8,rowTop[9],304,rowHeight[9]);
+    pill(40,rowTop[9]+9,240,40,tone);textAt(160,rowTop[9]+29,"RESCAN CARD",0,3);
   }
-  pill(0,258,151,60,0x10E5);textAt(75,288,"HOME",Ink);
-  pill(166,258,154,60,buttonFocus&&item==9?Blue:0x1949);
-  textAt(243,288,"DONE",buttonFocus&&item==9?0:Ink,3);
-  if(buttonFocus && item!=9) {
-    int y[]={205,115,214,201,201,115,214,144,212};
-    rect(0,y[item]-13,3,26,0xFFFF);
-  }
+  pill(0,258,151,60,Card);textAt(75,288,"HOME",Ink);
+  pill(166,258,154,60,buttonFocus&&item==10?Blue:CardHi);
+  textAt(243,288,"DONE",buttonFocus&&item==10?0:Ink,3);
+  if(buttonFocus&&item!=10)rect(0,rowTop[item]+6,4,rowHeight[item]-12,0xFFFF);
 }
 bool beginBoot(unsigned variant) {
   booting=true;

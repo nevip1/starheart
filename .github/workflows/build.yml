@@ -31,6 +31,15 @@ jobs:
         run: |
           g++ -O2 -Iinclude -Isrc tools/companion_test.cpp src/eye.cpp -o ct
           ./ct
+      - name: Einstellungs-Oberflaeche auf dem PC rendern und testen
+        run: |
+          mkdir -p out
+          g++ -std=c++17 -w -Itools/ui_sim/stubs -Iinclude -Isrc tools/ui_sim/ui_sim.cpp src/ui.cpp -o ui_sim
+          ./ui_sim out/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: starheart-settings-screens
+          path: out/*.ppm
       - uses: actions/upload-artifact@v4
         with:
           name: starheart-firmware
