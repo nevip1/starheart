@@ -16,6 +16,7 @@
 #include "board.h"
 #include "eye_config.h"
 #include "eye.h"
+#include "cloud.h"
 #include "jolts.h"
 #include "handling.h"
 #include "motion_health.h"
@@ -657,6 +658,7 @@ void setup() {
   parallel = bands[1] && s_go && s_done &&
       xTaskCreatePinnedToCore(workerTask, "render", 4096, nullptr, 5, nullptr, 0) == pdPASS;
   Serial.printf("Streifenpuffer: %s, Drehung r%d\n", parallel ? "parallel" : "einfach", rot);
+  cloud::begin();ui::apply(CFG);eye.configure(CFG);
   loadUpright();
   sensors::begin();refreshClock();
   motor::begin();
@@ -704,6 +706,10 @@ void loop() {
   float dt = (now - last) / 1e6f; last = now;
   if (dt > 0.08f) dt = 0.08f;
 
+  if(cloud::tick(int(eye.mood()),eye.memory.bond,eye.personality.energy,eye.personality.curiosity,
+                 CFG.colIris,CFG.colWhite,pocket)){
+    ui::apply(CFG);eye.configure(CFG);s_force=true;
+  }
   if(pocket){
     handleButton();motor::update();
     // Two full upward swipes also work with the BOOT key inside a shell.

@@ -1,5 +1,6 @@
 #include "compass.h"
 #include "ui.h"
+#include "cloud.h"
 #include "boot_intro.h"
 #include "board.h"
 #include <Arduino.h>
@@ -37,7 +38,7 @@ static bool inMenu=false, redraw=false, sdReady=false;
 static bool booting=false;
 static BootIntro intro;
 static unsigned item=0;
-enum class View {Home,Detail,Live,Lock,Power};
+enum class View {Home,Detail,Live,Lock,Power,Cloud};
 static View view=View::Home;
 static Request request=Request::None;
 static unsigned preferred=5;
@@ -176,6 +177,7 @@ void apply(EyeConfig &cfg) {
 
   cfg.brightness=levels[settings.brightness]; cfg.sleepAfter_s=timers[settings.sleep];
   cfg.colIris=colors[settings.color]; cfg.colWhite=settings.color==4?cream:0;
+  cloud::colors(cfg.colIris,cfg.colWhite);
 }
 bool enabled() { return booting || canvas!=nullptr; }
 bool menu() { return inMenu; }
@@ -215,7 +217,15 @@ void leave() {
   }
   inMenu=false; guiding=false; release();
 }
-bool dirty() { return redraw; }
+static cloud::Screen displayed;
+static bool removing=false;
+bool dirty() {
+  if(view==View::Cloud){
+    auto now=cloud::screen();
+    if(memcmp(&now,&displayed,sizeof now)!=0)return true;
+  }
+  return redraw;
+}
 // Six touch pages. BOOT/serial can still focus every control independently.
 static const int pages[]={0,1,1,2,3,4,4,5,5,5};
 static void focus(unsigned n) {
@@ -225,12 +235,16 @@ static void focus(unsigned n) {
 bool action(Action a) {
   if(field>=0){field=-1;redraw=true;return false;}
   if(guiding){guiding=false;redraw=true;return false;}
+  if(view==View::Cloud){
+    if(displayed.busy)return false;
+    cloud::send(cloud::Cancel);view=View::Home;redraw=true;return false;
+  }
   if(a==Action::Back)return true;
   if(view!=View::Detail){view=View::Detail;focus(0);buttonFocus=true;return false;}
   buttonFocus=true;
   if(a==Action::Next) focus((item+1)%10);
   else switch(item) {
-    case 0: settings.color=(settings.color+1)%5;break;
+    case 0: cloud::localColor();settings.color=(settings.color+1)%5;break;
     case 1: settings.brightness=(settings.brightness+1)%5;break;
     case 2: settings.sleep=(settings.sleep+1)%4;break;
     case 3: scanCard();break;
@@ -254,11 +268,28 @@ bool gesture(int x,int y,int endX,int endY) {
   if(view!=View::Detail){
     if(abs(dx)>28||abs(dy)>28||x<0||x>=320||y<0||y>=320)return false;
     if(view==View::Home){
-      if(y>=263)return x>=55&&x<265;
+      if(y>=263){
+        if(x<160){view=View::Cloud;removing=false;return false;}
+        return true;
+      }
       int tile=(y/87)*3+x*3/320;
       const unsigned order[]={0,1,7,5,4,3};
       if(tile<6){view=View::Detail;focus(order[tile]);}
       else view=tile==6?View::Live:tile==7?View::Lock:View::Power;
+    }else if(view==View::Cloud){
+      if(displayed.busy)return false;
+      if(y>=257){
+        if(removing)removing=false;
+        else if(displayed.confirm||displayed.portal)cloud::send(cloud::Cancel);
+        else view=View::Home;
+      }else if(y>=186&&y<247){
+        if(removing){cloud::send(cloud::Forget);removing=false;}
+        else if(displayed.confirm)cloud::send(cloud::Confirm);
+        else if(!displayed.portal){
+          if(displayed.linked&&x>=160)removing=true;
+          else cloud::send(cloud::Setup);
+        }
+      }else if(!removing&&displayed.update&&y>=116&&y<=176)cloud::send(cloud::Install);
     }else if(y>=257){view=View::Home;}
     else if(view!=View::Live&&y>=180&&y<247&&x>=35&&x<285){
       request=view==View::Power?Request::Off:Request::Pocket;return true;
@@ -291,7 +322,7 @@ bool gesture(int x,int y,int endX,int endY) {
     return x>=166&&x<320;
   }
   if(x<0 || x>=320)return false;
-  if(page==0 && y>=167 && y<=240) settings.color=x/64;
+  if(page==0 && y>=167 && y<=240){cloud::localColor();settings.color=x/64;}
   if(page==1) {
     if(y>=83 && y<148) {settings.brightness=x/64;item=1;}
     if(y>=181 && y<245) {settings.sleep=x/80;item=2;}
@@ -323,6 +354,7 @@ static void textAt(int cx,int cy,const char *s,uint16_t color,int scale=2) {
   int x=cx-((int)strlen(s)*6-1)*scale/2;
   for(;*s;++s,x+=6*scale) {
     int k=*s>='A'&&*s<='Z'?*s-'A':*s>='0'&&*s<='9'?26+*s-'0':-1;
+    if(*s=='.')rect(x+2*scale,cy+2*scale,scale,scale,color);
     if(k<0)continue;
     for(int j=0;j<7;++j)for(int i=0;i<5;++i)
       if(font[k][j]&(16>>i))rect(x+i*scale,cy-7*scale/2+j*scale,scale,scale,color);
@@ -382,7 +414,30 @@ static void paintHub(){
     disc(x,y,25,bg);glyph(i,x,y,tint[i],bg);
     textAt(x,y+39,names[i],Ink);
   }
-  pill(62,267,196,50,0x1930);textAt(160,292,"DONE",Ink);
+  pill(20,267,134,50,0x1930);textAt(87,292,"WIFI",0x6DDF);
+  pill(166,267,134,50,0x1930);textAt(233,292,"DONE",Ink);
+}
+static void paintCloud(){
+  displayed=cloud::screen();
+  const auto& s=displayed;
+  textAt(160,25,removing?"FORGET WIFI":s.title,Ink,3);
+  textAt(160,73,removing?"REMOVE LOCAL LINK":s.line,0x67FF);
+  if(removing)textAt(160,127,"AND WIFI PASSWORD",Quiet);
+  else if(s.update&&!s.busy){
+    char label[22];snprintf(label,sizeof label,"INSTALL %d",s.update);
+    pill(32,116,256,60,0x57CD);textAt(160,146,label,0);
+  }else textAt(160,128,s.detail,Ink);
+  if(s.busy)return;
+  if(s.portal)textAt(160,210,"JOIN WIFI THEN OPEN IP",Quiet);
+  else if(removing||s.confirm||!s.linked){
+    pill(35,186,250,60,removing?0xFAF0:Blue);
+    textAt(160,216,removing?"FORGET":s.confirm?"CONFIRM":"SET UP",0,3);
+  }else{
+    pill(10,186,144,60,Blue);textAt(82,216,"SET UP",0);
+    pill(166,186,144,60,0x1930);textAt(238,216,"FORGET",0xFAF0);
+  }
+  pill(70,262,180,54,0x1949);
+  textAt(160,289,(removing||s.portal||s.confirm)?"CANCEL":"BACK",Ink);
 }
 static void paintUtility(){
   bool off=view==View::Power;
@@ -416,6 +471,7 @@ static void paintUtility(){
 void paintMenu() {
   clear();redraw=false;
   if(view==View::Home){paintHub();return;}
+  if(view==View::Cloud){paintCloud();return;}
   if(view!=View::Detail){paintUtility();return;}
   if(guiding){paintGuide();return;}
   if(field>=0){
@@ -445,15 +501,17 @@ void paintMenu() {
     for(int j=-9;j<=9;++j)rect(cx+side*(4-abs(j))-2,24+j,5,2,Ink);
   }
   if(page==0) {
+    EyeConfig shown;apply(shown);
+    bool downloaded=shown.colIris!=colors[settings.color]||shown.colWhite!=(settings.color==4?cream:0);
     for(int side:{-1,1}) {
       int cx=160+side*40;
-      pill(cx-37,62,74,74,colors[settings.color]);
-      pill(cx-20-side*9,82,40,40,settings.color==4?cream:0);
+      pill(cx-37,62,74,74,shown.colIris);
+      pill(cx-20-side*9,82,40,40,shown.colWhite);
     }
-    label(names[settings.color],148,2,Ink);
+    label(downloaded?"STORE":names[settings.color],148,2,Ink);
     for(int i=0;i<5;++i) {
       int x=i*64;
-      if(settings.color==i) {pill(x+3,177,58,58,Ink);pill(x+6,180,52,52,0);}
+      if(!downloaded&&settings.color==i) {pill(x+3,177,58,58,Ink);pill(x+6,180,52,52,0);}
       pill(x+10,184,44,44,colors[i]);
       if(i==int(preferred))disc(x+32,243,4,0xFEC9);
     }

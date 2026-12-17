@@ -1,0 +1,270 @@
+#include "cloud.h"
+#include <Arduino.h>
+#include <WiFi.h>
+#include <WebServer.h>
+#include <Preferences.h>
+#include <esp_http_client.h>
+#include <esp_crt_bundle.h>
+#include <esp_random.h>
+#include <esp_ota_ops.h>
+#include <mbedtls/sha256.h>
+#include <cJSON.h>
+#include <time.h>
+
+#define STARHEART_BUILD 1
+#define STRINGIFY_(x) #x
+#define STRINGIFY(x) STRINGIFY_(x)
+namespace cloud {
+static const char agent[]="starheart-143-prod:" STRINGIFY(STARHEART_BUILD) ":";
+struct Look { int rev; uint16_t iris,pupil; bool enabled; };
+struct Snapshot { int mood,bond,energy,curiosity,rev,iris,pupil; bool pocket; };
+struct Login {char ssid[33],pass[65],token[65];};
+static QueueHandle_t commands,views,stats,looks;
+static Look active{};
+static Preferences prefs;
+static Login login{};
+static Screen state;
+static void show(const char* title,const char* line="",const char* detail=""){
+  snprintf(state.title,sizeof state.title,"%s",title);
+  snprintf(state.line,sizeof state.line,"%s",line);
+  snprintf(state.detail,sizeof state.detail,"%s",detail);
+  state.linked=login.token[0]!=0;
+  xQueueOverwrite(views,&state);
+}
+Screen screen(){Screen s;if(views)xQueuePeek(views,&s,0);return s;}
+void send(Action a){if(commands)xQueueSend(commands,&a,0);}
+static Action receive(){Action a=None;xQueueReceive(commands,&a,0);return a;}
+static void hex(char* dest,const uint8_t* src,int n){
+  while(n--){snprintf(dest,3,"%02x",*src++);dest+=2;}
+}
+static String nonce(int n){
+  uint8_t data[32];char buf[65];esp_fill_random(data,n);hex(buf,data,n);return String(buf);
+}
+static bool valid(const char* p,size_t n){
+  return p && strlen(p)==n && strspn(p,"0123456789abcdef")==n;
+}
+struct Http {
+  esp_http_client_handle_t h=nullptr;
+  ~Http(){if(h)esp_http_client_cleanup(h);}
+  int start(const String& path,const char* token=nullptr,const char* body=nullptr){
+    String url="https://star.nevip.dev"+path;
+    esp_http_client_config_t config{};
+    config.url=url.c_str();config.timeout_ms=8000;
+    config.crt_bundle_attach=esp_crt_bundle_attach;
+    config.disable_auto_redirect=true;config.user_agent=agent;
+    h=esp_http_client_init(&config);
+    if(!h)return -1;
+    int n=body?strlen(body):0;
+    if(body){
+      esp_http_client_set_method(h,HTTP_METHOD_POST);
+      esp_http_client_set_header(h,"Content-Type","application/json");
+      String auth=String("Bearer ")+token;
+      esp_http_client_set_header(h,"Authorization",auth.c_str());
+    }
+    esp_http_client_set_header(h,"Accept-Encoding","identity");
+    if(esp_http_client_open(h,n)!=ESP_OK)return -1;
+    for(int i=0;i<n;){
+      int w=esp_http_client_write(h,body+i,n-i);
+      if(w<=0)return -1;
+      i+=w;
+    }
+    if(esp_http_client_fetch_headers(h)<0)return -1;
+    return esp_http_client_get_status_code(h);
+  }
+};
+static int post(const char* path,const char* token,const char* body,cJSON** out=nullptr){
+  Http client;
+  int status=client.start(String("/api/")+path,token,body);
+  if(status!=200||!out)return status;
+  char json[768];
+  int n=esp_http_client_read_response(client.h,json,sizeof(json)-1);
+  if(n<=0||!esp_http_client_is_complete_data_received(client.h))return -1;
+  json[n]=0;
+  *out=cJSON_Parse(json);
+  return *out?200:-1;
+}
+static bool install(int version,int size,const char* sha){
+  auto slot=esp_ota_get_next_update_partition(nullptr);
+  if(!slot||version<=STARHEART_BUILD||size<256||size>int(slot->size)||!valid(sha,64))return false;
+  Http http;
+  if(http.start(String("/releases/")+version+".bin")!=200)return false;
+  esp_ota_handle_t ota;
+  if(esp_ota_begin(slot,size,&ota)!=ESP_OK)return false;
+  mbedtls_sha256_context ctx;
+  mbedtls_sha256_init(&ctx);
+  bool ok=mbedtls_sha256_starts(&ctx,0)==0;
+  uint8_t digest[32];char hash[65],chunk[2048];
+  for(int at=0;ok&&at<size;){
+    int n=esp_http_client_read(http.h,chunk,min(size-at,int(sizeof chunk)));
+    ok=n>0&&mbedtls_sha256_update(&ctx,(uint8_t*)chunk,n)==0&&esp_ota_write(ota,chunk,n)==ESP_OK;
+    if(!ok)break;
+    int percent=100*at/size;at+=n;
+    if(100*at/size!=percent){
+      char msg[24];snprintf(msg,sizeof msg,"%d PERCENT",100*at/size);
+      show("UPDATING",msg,"KEEP POWER ON");
+    }
+  }
+  ok=ok&&mbedtls_sha256_finish(&ctx,digest)==0;
+  mbedtls_sha256_free(&ctx);
+  if(ok){hex(hash,digest,32);ok=strcmp(sha,hash)==0;}
+  if(!ok){esp_ota_abort(ota);return false;}
+  return esp_ota_end(ota)==ESP_OK&&esp_ota_set_boot_partition(slot)==ESP_OK;
+}
+static void radioOff(){WiFi.mode(WIFI_OFF);}
+static bool connect(const Login& l){
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(l.ssid,l.pass);
+  for(int i=0;i<80&&WiFi.status()!=WL_CONNECTED;i++)delay(200);
+  if(WiFi.status()!=WL_CONNECTED)return false;
+  configTime(0,0,"pool.ntp.org","time.cloudflare.com");
+  for(int i=0;i<50&&time(nullptr)<1700000000;i++)delay(200);
+  return time(nullptr)>=1700000000;
+}
+static void resetLook(){Look l{};xQueueOverwrite(looks,&l);}
+static void clearLogin(){
+  prefs.remove("login");login={};state={};resetLook();radioOff();show("NOT LINKED","STAR.NEVIP.DEV");
+}
+static bool portal(Login& next,String& code){
+  WiFi.mode(WIFI_AP);
+  String name="STARHEART"+nonce(2),pwd=nonce(6),nonceValue=nonce(12);
+  name.toUpperCase();pwd.toUpperCase();
+  if(!WiFi.softAP(name.c_str(),pwd.c_str(),1,false,1))return false;
+  WebServer server(80);
+  bool ready=false;
+  server.on("/",HTTP_GET,[&](){
+    if(server.hostHeader()!="192.168.4.1"){server.send(403);return;}
+    server.sendHeader("Cache-Control","no-store");
+    server.sendHeader("X-Frame-Options","DENY");
+    String form=R"html(<!doctype html><meta name=viewport content="width=device-width, initial-scale=1">
+<style>body{font:18px system-ui;background:#eeedff;color:#17132d;max-width:380px;margin:8vh auto;padding:20px}
+input,button{display:block;width:100%;padding:16px;border:0;border-radius:16px;box-sizing:border-box;font:inherit;margin:8px 0 20px}button{background:#211c35;color:white}</style>
+<h1>Starheart *</h1>Use 2.4 GHz Wi-Fi. Your password stays on the star. Never enter your account key here.<p>
+<form method=post autocomplete=off><label>Network name<input name=s required maxlength=32 autocapitalize=none></label>
+<label>Wi-Fi password<input name=p type=password maxlength=64></label>)html";
+    if(!login.token[0])form+="<label>12-digit link code<input name=c required pattern='[a-fA-F0-9]{12}' maxlength=12></label>";
+    form+="<input type=hidden name=n value='"+nonceValue+"'><button>Continue on your star</button></form>";
+    server.send(200,"text/html",form);
+  });
+  server.on("/",HTTP_POST,[&](){
+    if(server.hostHeader()!="192.168.4.1"||server.arg("n")!=nonceValue){server.send(403);return;}
+    String ssid=server.arg("s"),pass=server.arg("p");
+    code=server.arg("c");code.toLowerCase();
+    if(!ssid.length()||ssid.length()>32||pass.length()>64||(!login.token[0]&&!valid(code.c_str(),12))){
+      server.send(400,"text/plain","Check network and code. Go back to retry.");return;
+    }
+    ssid.toCharArray(next.ssid,sizeof next.ssid);pass.toCharArray(next.pass,sizeof next.pass);
+    server.send(200,"text/plain","Confirm on the star. Reconnect your phone to the internet.");ready=true;
+  });
+  server.begin();state.portal=true;
+  show(name.c_str(),pwd.c_str(),"192.168.4.1");
+  uint32_t start=millis();
+  while(!ready&&millis()-start<300000&&receive()!=Cancel){server.handleClient();delay(15);}
+  if(ready)delay(300);
+  server.stop();state.portal=false;
+  return ready;
+}
+static void pairDevice(){
+  state.update=0;state.busy=true;show("STARTING WIFI");radioOff();state.busy=false;
+  Login next=login;String code;
+  bool ready=portal(next,code);radioOff();
+  if(!ready){show("SETUP ENDED");return;}
+  state.confirm=true;code.toUpperCase();
+  show("CONFIRM",login.token[0]?"CHANGE WIFI":code.c_str(),"CHECK ON YOUR PHONE");
+  Action a=None;
+  for(int i=0;i<600&&a==None;i++){delay(100);a=receive();}
+  state.confirm=false;
+  if(a!=Confirm){show("CANCELLED");return;}
+  state.busy=true;show("CONNECTING");
+  bool ok=connect(next);
+  int result=-1;
+  if(ok&&!login.token[0]){
+    nonce(32).toCharArray(next.token,sizeof next.token);
+    String body=String("{\"code\":\"")+code+"\"}";
+    result=post("join",next.token,body.c_str());
+    if(result<0)result=post("join",next.token,body.c_str());
+    ok=result==200;
+  }
+  if(ok&&prefs.putBytes("login",&next,sizeof next)==sizeof next){
+    login=next;state.busy=false;show("LINKED");return;
+  }
+  radioOff();state.busy=false;
+  show(result==403?"CHECK LINK CODE":"SETUP FAILED","TRY AGAIN");
+}
+static uint16_t rgb565(const char* hex){
+  uint32_t v=strtoul(hex,nullptr,16);
+  return ((v>>8)&0xf800)|((v>>5)&0x7e0)|((v>>3)&31);
+}
+static void syncDevice(const Snapshot& s,int approved){
+  char buf[240];
+  snprintf(buf,sizeof buf,"{\"build\":%d,\"mood\":%d,\"bond\":%d,\"energy\":%d,\"curiosity\":%d,\"rev\":%d,\"iris\":%d,\"pupil\":%d}",
+    STARHEART_BUILD,s.mood,s.bond,s.energy,s.curiosity,s.rev,s.iris,s.pupil);
+  cJSON* doc=nullptr;
+  int status=post("sync",login.token,buf,&doc);
+  if(status==401){clearLogin();return;}
+  if(status!=200){state.update=0;show("SYNC FAILED","WILL RETRY");return;}
+  auto number=[&](const char* key){
+    auto node=cJSON_GetObjectItemCaseSensitive(doc,key);
+    return cJSON_IsNumber(node)?node->valueint:0;
+  };
+  auto str=[&](const char* key){return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(doc,key));};
+  int rev=number("rev"),v=number("version");
+  if(rev>s.rev&&valid(str("iris"),6)&&valid(str("pupil"),6)){
+    Look l{rev,rgb565(str("iris")),rgb565(str("pupil")),true};
+    xQueueOverwrite(looks,&l);
+  }
+  state.update=v>STARHEART_BUILD?v:0;
+  if(approved&&approved==state.update){
+    state.busy=true;show("UPDATING","KEEP POWER ON");
+    if(install(v,number("size"),str("sha")))ESP.restart();
+    state.busy=false;show("INSTALL FAILED","TRY AGAIN");
+  }else show("ONLINE",state.update?"UPDATE READY":"STAR.NEVIP.DEV","BUILD " STRINGIFY(STARHEART_BUILD));
+  cJSON_Delete(doc);
+}
+static void worker(void*){
+  WiFi.persistent(false);
+  if(prefs.getBytesLength("login")==sizeof login)prefs.getBytes("login",&login,sizeof login);
+  show(login.token[0]?"CONNECTING":"NOT LINKED","STAR.NEVIP.DEV");
+  uint32_t due=millis();Snapshot s{};
+  for(;;){
+    delay(100);
+    auto a=receive();
+    if(a==Setup){pairDevice();due=millis()+5000;continue;}
+    if(a==Forget&&login.token[0]){
+      state.busy=true;show("REMOVING");
+      if(WiFi.status()==WL_CONNECTED)post("forget",login.token,"{}");
+      clearLogin();show("WIFI CLEARED","CHECK WEB ACCOUNT");continue;
+    }
+    if(!login.token[0]||!xQueuePeek(stats,&s,0))continue;
+    if(s.pocket){if(WiFi.getMode()!=WIFI_OFF){radioOff();show("PAUSED");}due=millis();continue;}
+    if(a!=Install&&int32_t(millis()-due)<0)continue;
+    if(WiFi.status()==WL_CONNECTED||connect(login))syncDevice(s,a==Install?state.update:0);
+    else {state.update=0;show("OFFLINE","WILL RETRY");radioOff();}
+    due=millis()+30000;
+  }
+}
+void begin(){
+  if(!prefs.begin("starcloud",false))return;
+  if(prefs.getBytesLength("look")==sizeof active)prefs.getBytes("look",&active,sizeof active);
+  views=xQueueCreate(1,sizeof(Screen));stats=xQueueCreate(1,sizeof(Snapshot));
+  commands=xQueueCreate(3,sizeof(Action));looks=xQueueCreate(1,sizeof(Look));
+  if(!views||!stats||!commands||!looks||xTaskCreatePinnedToCore(worker,"starcloud",16384,nullptr,1,nullptr,0)!=pdPASS){
+    commands=nullptr;if(views)show("WIFI UNAVAILABLE");
+  }
+}
+void colors(uint16_t& iris,uint16_t& pupil){
+  if(active.enabled){iris=active.iris;pupil=active.pupil;}
+}
+void localColor(){
+  if(active.enabled){active.enabled=false;prefs.putBytes("look",&active,sizeof active);}
+}
+static int percent(float f){return int(constrain(f,0.f,1.f)*100+.5f);}
+bool tick(int mood,float bond,float energy,float curiosity,uint16_t iris,uint16_t pupil,bool pocket){
+  if(!commands)return false;
+  Look l;
+  if(xQueueReceive(looks,&l,0)){
+    if(prefs.putBytes("look",&l,sizeof l)==sizeof l){active=l;return true;}
+  }
+  Snapshot s{mood,percent(bond),percent(energy),percent(curiosity),active.rev,iris,pupil,pocket};
+  xQueueOverwrite(stats,&s);return false;
+}
+}
