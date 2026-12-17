@@ -4,6 +4,9 @@
 #include <vector>
 #include <cstdio>
 int main() {
+  static_assert(BootIntro::Launch>=2300,"Wordmark should remain visible longer");
+  static_assert(BootIntro::Catch-BootIntro::Launch==2780,"Keep ball flight duration");
+  static_assert(BootIntro::Duration-BootIntro::Split==780,"Keep eye transition duration");
   for(unsigned variant=0;variant<4;++variant) {
   unsigned hits=0;
   for(int ms=0;ms<=2780;++ms) {
@@ -25,6 +28,10 @@ int main() {
     for(int y=0;y<466;++y) intro.renderRow(y,0,465,full.data()+y*466,1);
     assert(partial==full);
   }
+  BootIntro title;title.reset(EyeConfig{},variant);
+  assert(title.frame(1400,r));
+  uint16_t row[466];title.renderRow(233,0,465,row,1);
+  assert(row[118]); // n is still visible during the longer greeting
   assert(!intro.frame(BootIntro::Duration,r));
   assert(full[226*466+63] && full[226*466+402]);
   printf("Intro dirty region test passed: %d frames, avg %ld pixels/frame\n",frames,pixels/frames);

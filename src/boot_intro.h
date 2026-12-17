@@ -155,7 +155,10 @@ class BootIntro {
     }
   }
 public:
-  static constexpr unsigned Launch=980, Catch=3760, Split=4180, Duration=4960;
+  // Extend only the wordmark. Keep all bounce and eye-morph timings intact.
+  static constexpr unsigned LogoExtra=1400;
+  static constexpr unsigned Launch=980+LogoExtra, Catch=Launch+2780,
+                            Split=Catch+420, Duration=Split+780;
   static constexpr float Wall=216;
   struct Ball {
     float x=81,y=0,vx=-950,vy=-710,nx=0,ny=0;
@@ -200,16 +203,20 @@ public:
     if(tick==last)return true;
     last=tick;
     float ms=elapsed;
-    titleScale=1; titleAlpha=smooth(ms/185)*(1-smooth((ms-800)/180));
+    titleScale=1; titleAlpha=smooth(ms/185)*(1-smooth((ms-800-LogoExtra)/180));
     pop=smooth((ms-130)/190)+.15f*sinf(3.141593f*clamp((ms-280)/210));
     wink=smooth((ms-490)/85)*(1-smooth((ms-575)/100));
     if(variant==1)wink=smooth((ms-350)/75)*(1-smooth((ms-440)/70))+smooth((ms-530)/65)*(1-smooth((ms-620)/65));
     if(variant==2)pop*=1+.17f*sinf(6.283185f*clamp((ms-380)/390));
     if(variant==3)wink=smooth((ms-385)/90)*(1-smooth((ms-635)/85));
-    merge=smooth((ms-710)/240);
+    // Give the cat face time to settle, then a soft second wink before launch.
+    float greeting=smooth((ms-1270)/120)*(1-smooth((ms-1540)/170));
+    wink=fmaxf(wink,greeting);
+    pop*=1+.09f*sinf(6.283185f*clamp((ms-960)/780));
+    merge=smooth((ms-710-LogoExtra)/240);
     for(auto &s:parts)s=Shape{};
-    if(elapsed>=850 && elapsed<Split) {
-      float appear=smooth((ms-850)/130);
+    if(elapsed>=850+LogoExtra && elapsed<Split) {
+      float appear=smooth((ms-850-LogoExtra)/130);
       float x=81,y=0,angle=0,rx=14,ry=14;
       if(elapsed>=Launch) {
         unsigned time=(elapsed<Catch?elapsed:Catch)-Launch;
