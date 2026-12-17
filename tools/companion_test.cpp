@@ -10,6 +10,21 @@ int main(){
   assert(t.circle());t=Trace{};
   for(int i=0;i<80;i++)t.point(i%2?70:320,220);
   assert(!t.circle());
+  for(float z=-1.f;z<=1.f;z+=2.f){
+    FlatGuide guide;Body test;uint8_t flags=17;
+    for(int i=0;i<200;i++){
+      assert(!guide.sample(true,.7f,0,z,.02f,flags));
+      assert(test.sample(.02f,FlatGuide::normalized(flags,z),0,0,false)==Body::None);
+    }
+    for(int i=0;i<80;i++)if(guide.sample(true,0,0,z,.02f,flags))break;
+    assert((flags&64)&&(flags&17)==17);
+    for(int i=0;i<180;i++)test.sample(.02f,FlatGuide::normalized(flags,z),0,0,false);
+    assert(!test.hidden);
+    for(int i=0;i<90;i++)test.sample(.02f,FlatGuide::normalized(flags,-z),0,0,false);
+    assert(test.hidden);
+    for(int i=0;i<20;i++)test.sample(.02f,FlatGuide::normalized(flags,z),0,0,false);
+    assert(!test.hidden);
+  }
   Body b;
   int hide=0,reveal=0,spin=0;
   for(int i=0;i<120;i++)hide+=b.sample(.02f,-1,0,0,false)==Body::Hide;

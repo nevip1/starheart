@@ -2,7 +2,7 @@
 
 Ein selbst gebauter digitaler Begleiter: ein Puffy-Stern mit einem lebendigen Auge.
 Läuft auf dem **Waveshare ESP32-S3-Touch-AMOLED-1.43** (466 × 466 AMOLED, Touch, Bewegungssensor).
-Komplett offline, kein Konto, keine App.
+Funktioniert offline. Für das optionale WLAN und die Kopplung mit einem Konto siehe [WIFI.md](WIFI.md).
 
 ## Was das Auge kann (V1)
 
@@ -82,7 +82,7 @@ Alle 5 Sekunden zeigt die Konsole die Anzahl tatsächlich gezeichneter Bilder, Z
 - Von 22 bis 7 Uhr schläft der Stern lieber und bittet nicht um Aufmerksamkeit. Wiederholtes Wecken innerhalb von 110 Sekunden macht ihn mürrisch. Am 14. Februar, 31. Oktober, 24.–26. Dezember und zum Jahreswechsel gibt es kurze Animationen im Leerlauf.
 - SENSORS stellt Schütteln und Streicheln getrennt ein. Ein Auge antippen, einen Kreis ziehen oder mehrfach langsam über eine Seite streicheln. Schnelle Striche kitzeln. Bindung, bevorzugte Seite und letzter Feiertag werden bei Änderungen in Ruhe gespeichert, frühestens nach 30 Sekunden und höchstens alle 30 Sekunden. Direktes Ausschalten kann die jüngste Änderung verlieren.
 - ROCK TO SLEEP ist zunächst aus. Erst 1,5 Sekunden still halten, dann langsam wie ein Pendel bewegen. Sechs Richtungswechsel mit jeweils 0,62 bis 1,65 Sekunden Abstand. Beim Tragen ausgeschaltet lassen. Schnelles Drehen um die Displayachse macht den Stern schwindelig.
-- Mit dem Display nach unten abgelegt schaltet der Stern nach einer Ruhephase das Panel ab. Falls das bereits mit dem Display nach oben passiert, unter ROUTINES die Option FLIP Z umstellen.
+- Die automatische Abschaltung mit dem Display nach unten ist optional. Unter CLOCK → SET FACE DOWN SLEEP den Stern mit dem Display nach oben flach auf den Tisch legen und 1,5 Sekunden ruhig halten. Erneutes Antippen deaktiviert die Funktion.
 - Die Augen wandern alle 47 Sekunden um wenige Pixel. Die Firmware passt die Bildrate an die gemessene Zeichenzeit an und lässt die Pupillen über gedämpfte Federn vor der Augenform reagieren.
 
 ### Mit der Zeit

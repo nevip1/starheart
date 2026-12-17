@@ -327,6 +327,7 @@ static unsigned originalColor;
 static void openMenu() {
   cancelRing();
   if (ui::menu() || !bands[0] || !ui::enter()) return;
+  body=Body{};
   originalColor=ui::settings.color;
   unsigned fav=eye.memory.favorite();
   ui::favorite(eye.memory.colors[fav]?fav:5);
@@ -508,7 +509,7 @@ static void handleImu(float dt) {
   rx += (fx - rx) * kr; ry += (fy - ry) * kr; rz += (fz - rz) * kr;
 
   uint32_t now = millis();
-  auto event=body.sample(dt,(ui::settings.reserved&32)?-fz:fz,jerk,imu::rotation(),ui::rocking());
+  auto event=body.sample(dt,FlatGuide::normalized(ui::settings.reserved,fz),jerk,imu::rotation(),ui::rocking());
   if(event==Body::Hide){eye.setTilt(false,0,0);eye.hide();jolts=Jolts{};return;}
   if(event==Body::Reveal){eye.poke();eye.react(Motion::Peek);return;}
   if(body.hidden)return;
@@ -751,6 +752,11 @@ void loop() {
         bool ok=imu::read(x,y,z);mapAxes(x,y);
         ui::telemetry(ok,sensors::ready(I2C_TOUCH),x,y,z,imu::rotation());
       }
+    }
+    else if(ui::learningFlat()){
+      float x=0,y=0,z=0;
+      bool ok=imu::read(x,y,z);
+      ui::flatSample(ok,x,y,z,dIn);
     }
     else if(ui::calibrating()){
       float x=0,y=0,z=0,ux,uy,h;

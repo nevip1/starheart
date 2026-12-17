@@ -184,6 +184,21 @@ bool enabled() { return booting || canvas!=nullptr; }
 bool menu() { return inMenu; }
 static Compass compass;
 static bool guiding=false,offline=false;
+static FlatGuide flat;
+static bool learning=false;
+bool learningFlat(){return learning;}
+static void toggleFlat(){
+  if(settings.reserved&64)settings.reserved&=~64;
+  else{flat={};learning=true;offline=false;}
+  redraw=true;
+}
+void flatSample(bool ok,float x,float y,float z,float dt){
+  int before=int(flat.held*20);
+  if(offline==ok)redraw=true;
+  offline=!ok;
+  if(flat.sample(ok,x,y,z,dt,settings.reserved)){learning=false;redraw=true;}
+  if(before!=int(flat.held*20))redraw=true;
+}
 static int result=0;
 bool calibrating(){return guiding;}
 static void startGuide(){
@@ -203,7 +218,7 @@ bool gravity(bool ok,float x,float y,float z,float dt,float &ux,float &uy,float 
 }
 void calibrationDone(bool saved){guiding=false;result=saved?1:-1;redraw=true;}
 bool enter() {
-  guiding=false;result=0;
+  learning=false;guiding=false;result=0;
   if(!alloc()) return false;
   view=View::Home;request=Request::None;
   inMenu=true; buttonFocus=false; item=0; redraw=true; return true;
@@ -235,6 +250,7 @@ static void focus(unsigned n) {
   if(item==3) scanCard();
 }
 bool action(Action a) {
+  if(learning){learning=false;redraw=true;return false;}
   if(field>=0){field=-1;redraw=true;return false;}
   if(guiding){guiding=false;redraw=true;return false;}
   if(view==View::Cloud){
@@ -253,7 +269,7 @@ bool action(Action a) {
     case 4: startGuide();break;
     case 5: case 6:{int shift=(item-5)*2;setGain(shift,(sensitivity(shift)+1)%3);break;}
     case 7:settings.reserved^=16;break;
-    case 8:settings.reserved^=32;break;
+    case 8:toggleFlat();break;
     case 9:return true;
   }
   redraw=true;return false;
@@ -304,6 +320,7 @@ bool gesture(int x,int y,int endX,int endY) {
     }
     return false;
   }
+  if(learning){if(y>=248)learning=false;return false;}
   if(guiding){
     guidePoint(x,y);
     if(abs(dx)<30&&abs(dy)<30&&y>=248&&x>=55&&x<=265)guiding=false;
@@ -344,7 +361,7 @@ bool gesture(int x,int y,int endX,int endY) {
       draft=date.valid()?date:Calendar{2026,1,1,12,0};field=0;clockError=false;
     }
     if(y>=116&&y<174){settings.reserved^=16;item=7;}
-    if(y>=182&&y<245){settings.reserved^=32;item=8;}
+    if(y>=182&&y<245){toggleFlat();item=8;}
   }
   if(page==3 && y>=160 && y<245)startGuide();
   if(page==2 && y>=160 && y<245)focus(3);
@@ -510,6 +527,16 @@ void paintMenu() {
   if(view==View::Home){paintHub();return;}
   if(view==View::Cloud){paintCloud();return;}
   if(view!=View::Detail){paintUtility();return;}
+  if(learning){
+    textAt(160,34,"FACE UP",Ink,4);
+    textAt(160,95,"LAY FLAT ON TABLE",Ink);
+    textAt(160,130,"SCREEN FACING UP",Ink);
+    textAt(160,179,offline?"CHECK SENSOR":flat.held>0?"HOLD STILL":"WAITING",Blue);
+    pill(40,203,240,14,0x1949);
+    if(flat.held>.10f)pill(40,203,int(160*flat.held),14,0x57CD);
+    pill(70,260,180,52,0x1949);textAt(160,286,"CANCEL",Ink);
+    return;
+  }
   if(guiding){paintGuide();return;}
   if(field>=0){
     const char *names[]={"YEAR","MONTH","DAY","HOUR","MINUTE"};
@@ -564,7 +591,7 @@ void paintMenu() {
     if(date.valid())snprintf(info,sizeof info,"%02d %02d %04d   %02dH%02d",date.day,date.month,date.year,date.hour,date.minute);
     pill(8,60,304,48,0x1949);textAt(160,84,info,Ink);
     pill(8,118,304,52,0x1949);textAt(160,144,rocking()?"ROCK TO SLEEP ON":"ROCK TO SLEEP OFF",rocking()?0x56D5:Ink);
-    pill(8,186,304,52,0x1949);textAt(160,212,settings.reserved&32?"FLIP Z ON":"FLIP Z OFF",Blue);
+    pill(8,186,304,52,0x1949);textAt(160,212,settings.reserved&64?"FACE DOWN SLEEP ON":"SET FACE DOWN SLEEP",Blue);
   } else if(page==3){
     textAt(160,94,result==1?"SAVED":result<0?"SESSION ONLY":"USB DOWN",result==1?0x56D5:Ink,3);
     textAt(160,135,"SCREEN FACING YOU",Quiet);

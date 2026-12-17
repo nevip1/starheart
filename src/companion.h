@@ -81,6 +81,27 @@ struct Trace {
   bool circle()const{return n>=9&&length>220&&fabsf(winding)>5.35f;}
   float side()const{return n?sum/n/233.f:0;}
 };
+// Hardware revisions and mounting can reverse Z. Only use face-down sleep
+// after an explicit flat, screen-up measurement. Bit 6 is the validity flag.
+struct FlatGuide {
+  float held=0;
+  bool negative=false;
+  static float normalized(uint8_t flags,float z){
+    if(!(flags&64))return 0;
+    return (flags&32)?-z:z;
+  }
+  bool sample(bool ok,float x,float y,float z,float dt,uint8_t& flags){
+    if(!ok||!(fabsf(z)>.90f&&fabsf(z)<1.1f&&x*x+y*y<.05f)){
+      held=0;return false;
+    }
+    if(negative!=(z<0)){negative=z<0;held=0;}
+    held+=fminf(dt,.04f);
+    if(held<1.5f)return false;
+    flags=(flags&~32)|64|(negative?32:0);
+    return true;
+  }
+};
+
 struct Body {
   float face=0,spin=0,rest=0,half=0,cool=0;
   int sign=0,turns=0;

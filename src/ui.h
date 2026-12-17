@@ -12,6 +12,8 @@ extern Pack imported;
 inline unsigned sensitivity(int shift){return ((settings.reserved>>shift&3)+1)%3;}
 inline float gain(int shift){return .78f+.22f*sensitivity(shift);}
 inline bool rocking(){return settings.reserved&16;}
+bool learningFlat();
+void flatSample(bool ok,float x,float y,float z,float dt);
 void showClock(Calendar value);
 bool takeTime(Calendar &out);
 void timeResult(bool ok);
