@@ -148,7 +148,8 @@ private:
   void buildSpans();
   struct Span { int16_t o0, o1, i0, i1; };  // pro Zeile: außen = Rand, innen = sicher im Auge
   Span spans_[466][2];
-  float ylid_[466], ylow_[466];             // Ober-/Unterlid-Höhe pro Spalte
+  float ylid_[466], ylow_[466];
+  float ylidMax_[2], ylowMin_[2];          // je Auge: unterhalb/oberhalb davon berührt kein Lid die Zeile             // Ober-/Unterlid-Höhe pro Spalte
   uint16_t irisD_[16];                      // Irisfarbe fertig gedithert (4x4)
   bool zAny_ = false;
 

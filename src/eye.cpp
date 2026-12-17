@@ -620,6 +620,28 @@ void Eye::prepare() {
       ylow_[x]+=shut*(arch+half-ylow_[x]);
     }
   }
+  // Pro Auge die tiefste Oberlid- und die höchste Unterlidkante über der Augenbreite.
+  // Zeilen jenseits davon haben keinen Lideinfluss und dürfen schnell gefüllt werden.
+  for (int e = 0; e < 2; e++) {
+    float side = e ? 1.f : -1.f, cx = p.ox + side * (p.rx + 6);
+    int a = (int)(cx - p.rx - 8), b = (int)(cx + p.rx + 8) + 1;
+    if (a < 0) a = 0;
+    if (b > 465) b = 465;
+    if (e) { if (a < p.split) a = p.split; } else if (b >= p.split) b = p.split - 1;
+    // Ohne gültige Augengeometrie (z.B. negative Breite bei extremen Bewegungen) oder
+    // ohne Spalten bleibt es bei der Einzelpixelrechnung: hi/lo sperren dann jede Zeile.
+    float hi = -1e9f, lo = 1e9f;
+    for (int x = a; x <= b; x++) {
+      if (ylid_[x] > hi) hi = ylid_[x];
+      if (ylow_[x] < lo) lo = ylow_[x];
+    }
+    if (!(p.rx > 1.f && p.ry > 1.f) || a > b) {
+      // Wie bisher: nur bei offenem Lid ohne Unterlid und Dip die schnelle Füllung.
+      const bool open = lid_ == 0 && !p.lowOn && p.madDip == 0;
+      hi = open ? -1e9f : 1e9f; lo = open ? 1e9f : -1e9f;
+    }
+    ylidMax_[e] = hi; ylowMin_[e] = lo;
+  }
   for (int i = 0; i < 16; i++) irisD_[i] = to565(p.iris, i & 3, i >> 2);
   zBounds_ = zRect();
   zAny_ = !zBounds_.empty();
@@ -937,7 +959,12 @@ void Eye::renderFast(int y, int x0, int x1, uint16_t *out, int step) const {
   const int ybase = (y & 3) * 4;
   // Eine Vierteldrehung speichern, den Rest durch Achsentausch lesen.
   const int turn = curSpiral_ ? ((int)(spin_ * (2 * SPIRAL_STEPS / PI_F) + .5f) / SPIRAL_STEPS) & 3 : 0;
-  const bool flat = pupilFlat && lid_ == 0 && !p.lowOn && p.madDip == 0;
+  // Lider und Zwinkern werden zeilenweise geprüft: nur Zeilen, die ein Lid berührt,
+  // brauchen die Einzelpixelrechnung.
+  bool lidFree[2];
+  for (int e2 = 0; e2 < 2; ++e2)
+    lidFree[e2] = py >= ylidMax_[e2] + .5f && (!p.lowOn || py <= ylowMin_[e2] - .5f);
+  const bool flat = pupilFlat && wink_ <= 0;
   // Innenbereich einer Pupillen-Zeile in drei Farbflächen und zwei AA-Ränder teilen.
   auto fillInterior = [&](int x, int last, float cx) {
     auto fillTo = [&](int end, const uint16_t *palette) {
@@ -963,7 +990,7 @@ void Eye::renderFast(int y, int x0, int x1, uint16_t *out, int step) const {
   };
   const bool solidSpin = curSpiral_ && p.spiralA == 1 && !curHeart_;
   // Heart or spiral without a pupil: the interior is plain iris except inside the mask box.
-  const bool maskOnly = !pupilOn && (curHeart_ || curSpiral_) && lid_ == 0 && !p.lowOn && p.madDip == 0;
+  const bool maskOnly = !pupilOn && (curHeart_ || curSpiral_);
   int bx0 = 0, bx1 = -1, by0 = 0, by1 = -1;
   if (maskOnly) {
     bx0 = by0 = 1 << 20; bx1 = by1 = -(1 << 20);
@@ -992,7 +1019,7 @@ void Eye::renderFast(int y, int x0, int x1, uint16_t *out, int step) const {
     const Span &sp = spans_[y][e];
     if (x < sp.o0 || x > sp.o1) { *out = 0; continue; }
     // Bei offenen Augen nur die weichen Ränder einzeln mischen.
-    if (flat && x>=sp.i0 && x<=sp.i1) {
+    if (flat && lidFree[e] && x>=sp.i0 && x<=sp.i1) {
       int end = sp.i1 < x1 ? sp.i1 : x1;
       if (!e && end>=p.split) end=p.split-1;
       fillInterior(x,end,af_[e]);
@@ -1000,7 +1027,7 @@ void Eye::renderFast(int y, int x0, int x1, uint16_t *out, int step) const {
       out-=step; // Schleifenkopf erhöht den Zeiger erneut.
       continue;
     }
-    if (maskOnly && x >= sp.i0 && x <= sp.i1) {
+    if (maskOnly && lidFree[e] && x >= sp.i0 && x <= sp.i1) {
       const int hx0 = ax_[e] + bx0, hx1 = ax_[e] + bx1;
       if (!(rowHit && x >= hx0 && x <= hx1)) {
         int end = sp.i1 < x1 ? sp.i1 : x1;
