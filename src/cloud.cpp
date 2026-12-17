@@ -1,6 +1,7 @@
 #include "cloud.h"
 #include <Arduino.h>
 #include <WiFi.h>
+#include <esp_wifi.h>
 #include <WebServer.h>
 #include <Preferences.h>
 #include <esp_http_client.h>
@@ -11,7 +12,7 @@
 #include <cJSON.h>
 #include <time.h>
 
-#define STARHEART_BUILD 1
+#define STARHEART_BUILD 2
 #define STRINGIFY_(x) #x
 #define STRINGIFY(x) STRINGIFY_(x)
 namespace cloud {
@@ -125,10 +126,33 @@ static void clearLogin(){
   prefs.remove("login");login={};state={};resetLook();radioOff();show("NOT LINKED","STAR.NEVIP.DEV");
 }
 static bool portal(Login& next,String& code){
-  WiFi.mode(WIFI_AP);
-  String name="STARHEART"+nonce(2),pwd=nonce(6),nonceValue=nonce(12);
-  name.toUpperCase();pwd.toUpperCase();
-  if(!WiFi.softAP(name.c_str(),pwd.c_str(),1,false,1))return false;
+  static unsigned attempt=0;
+  static const uint8_t channels[]={6,1,11};
+  const IPAddress ip(192,168,4,1);
+  String name,pwd,nonceValue;
+  bool active=false;
+  for(int tries=0;tries<3&&!active;tries++){
+    const uint8_t channel=channels[attempt++%3];
+    if(tries)radioOff();
+    delay(200);
+    if(!WiFi.mode(WIFI_AP)){Serial.println("Setup: AP mode failed");continue;}
+    name="STARHEART"+nonce(2);pwd=nonce(6);nonceValue=nonce(12);
+    name.toUpperCase();pwd.toUpperCase();
+    if(!WiFi.softAPConfig(ip,ip,IPAddress(255,255,255,0))||
+       !WiFi.softAP(name.c_str(),pwd.c_str(),channel,false,1)){
+      Serial.printf("Setup: AP config failed on channel %u\n",channel);continue;
+    }
+    for(int i=0;i<20&&!active;i++){
+      delay(100);
+      wifi_config_t cfg{};
+      active=esp_wifi_get_config(WIFI_IF_AP,&cfg)==ESP_OK&&
+        cfg.ap.ssid_hidden==0&&cfg.ap.channel==channel&&
+        strncmp((const char*)cfg.ap.ssid,name.c_str(),sizeof cfg.ap.ssid)==0&&
+        WiFi.softAPIP()==ip;
+    }
+    Serial.printf("Setup: channel %u, AP %s\n",channel,active?"ready":"not ready");
+  }
+  if(!active){show("WIFI START FAILED","CHECK POWER","TAP SET UP TO RETRY");return false;}
   WebServer server(80);
   bool ready=false;
   server.on("/",HTTP_GET,[&](){
@@ -138,10 +162,10 @@ static bool portal(Login& next,String& code){
     String form=R"html(<!doctype html><meta name=viewport content="width=device-width, initial-scale=1">
 <style>body{font:18px system-ui;background:#eeedff;color:#17132d;max-width:380px;margin:8vh auto;padding:20px}
 input,button{display:block;width:100%;padding:16px;border:0;border-radius:16px;box-sizing:border-box;font:inherit;margin:8px 0 20px}button{background:#211c35;color:white}</style>
-<h1>Starheart *</h1>Use 2.4 GHz Wi-Fi. Your password stays on the star. Never enter your account key here.<p>
+<h1>Starheart &#10022;</h1>Connected to your star! Choose your home 2.4 GHz Wi-Fi. The Wi-Fi password stays on this device. Never enter your Starheart password here.<p>
 <form method=post autocomplete=off><label>Network name<input name=s required maxlength=32 autocapitalize=none></label>
 <label>Wi-Fi password<input name=p type=password maxlength=64></label>)html";
-    if(!login.token[0])form+="<label>12-digit link code<input name=c required pattern='[a-fA-F0-9]{12}' maxlength=12></label>";
+    if(!login.token[0])form+="<label>Link code from star.nevip.dev<input name=c placeholder='12 characters' autocapitalize=none spellcheck=false required pattern='[a-fA-F0-9]{12}' maxlength=12></label>";
     form+="<input type=hidden name=n value='"+nonceValue+"'><button>Continue on your star</button></form>";
     server.send(200,"text/html",form);
   });
@@ -155,19 +179,30 @@ input,button{display:block;width:100%;padding:16px;border:0;border-radius:16px;b
     ssid.toCharArray(next.ssid,sizeof next.ssid);pass.toCharArray(next.pass,sizeof next.pass);
     server.send(200,"text/plain","Confirm on the star. Reconnect your phone to the internet.");ready=true;
   });
-  server.begin();state.portal=true;
+  server.begin();state.portal=true;state.phone=false;
   show(name.c_str(),pwd.c_str(),"192.168.4.1");
   uint32_t start=millis();
-  while(!ready&&millis()-start<300000&&receive()!=Cancel){server.handleClient();delay(15);}
+  bool cancelled=false;
+  while(!ready&&millis()-start<300000){
+    if(receive()==Cancel){cancelled=true;break;}
+    server.handleClient();
+    bool joined=WiFi.softAPgetStationNum()>0;
+    if(joined!=state.phone){
+      state.phone=joined;
+      xQueueOverwrite(views,&state);
+    }
+    delay(15);
+  }
   if(ready)delay(300);
-  server.stop();state.portal=false;
+  server.stop();state.portal=false;state.phone=false;
+  if(!ready)show(cancelled?"CANCELLED":"SETUP TIMED OUT","TAP SET UP TO RETRY");
   return ready;
 }
 static void pairDevice(){
   state.update=0;state.busy=true;show("STARTING WIFI");radioOff();state.busy=false;
   Login next=login;String code;
   bool ready=portal(next,code);radioOff();
-  if(!ready){show("SETUP ENDED");return;}
+  if(!ready)return;
   state.confirm=true;code.toUpperCase();
   show("CONFIRM",login.token[0]?"CHANGE WIFI":code.c_str(),"CHECK ON YOUR PHONE");
   Action a=None;
@@ -176,6 +211,7 @@ static void pairDevice(){
   if(a!=Confirm){show("CANCELLED");return;}
   state.busy=true;show("CONNECTING");
   bool ok=connect(next);
+  const bool connected=ok;
   int result=-1;
   if(ok&&!login.token[0]){
     nonce(32).toCharArray(next.token,sizeof next.token);
@@ -188,7 +224,7 @@ static void pairDevice(){
     login=next;state.busy=false;show("LINKED");return;
   }
   radioOff();state.busy=false;
-  show(result==403?"CHECK LINK CODE":"SETUP FAILED","TRY AGAIN");
+  show(!connected?"CHECK HOME WIFI":result==403?"CHECK LINK CODE":"LINK FAILED",!connected?"USE 2.4 GHZ":"TRY AGAIN");
 }
 static uint16_t rgb565(const char* hex){
   uint32_t v=strtoul(hex,nullptr,16);

@@ -1,6 +1,7 @@
 #include "compass.h"
 #include "ui.h"
 #include "cloud.h"
+#include "setup_qr.h"
 #include "boot_intro.h"
 #include "board.h"
 #include <Arduino.h>
@@ -219,6 +220,7 @@ void leave() {
 }
 static cloud::Screen displayed;
 static bool removing=false;
+static int setupPage=0;
 bool dirty() {
   if(view==View::Cloud){
     auto now=cloud::screen();
@@ -278,6 +280,12 @@ bool gesture(int x,int y,int endX,int endY) {
       else view=tile==6?View::Live:tile==7?View::Lock:View::Power;
     }else if(view==View::Cloud){
       if(displayed.busy)return false;
+      if(displayed.portal){
+        if(y>=274&&x>=212)cloud::send(cloud::Cancel);
+        else if(y>=274&&x<108)setupPage=setupPage==2?int(displayed.phone):2;
+        else setupPage=setupPage==0?1:0;
+        return false;
+      }
       if(y>=257){
         if(removing)removing=false;
         else if(displayed.confirm||displayed.portal)cloud::send(cloud::Cancel);
@@ -417,8 +425,38 @@ static void paintHub(){
   pill(20,267,134,50,0x1930);textAt(87,292,"WIFI",0x6DDF);
   pill(166,267,134,50,0x1930);textAt(233,292,"DONE",Ink);
 }
+static void paintSetup(const cloud::Screen& s){
+  if(setupPage==2){
+    textAt(160,28,"MANUAL SETUP",Ink,3);
+    textAt(160,79,"NETWORK",Quiet);
+    textAt(160,106,s.title,Ink,3);
+    textAt(160,148,"PASSWORD",Quiet);
+    textAt(160,177,s.line,0x67FF,3);
+    textAt(160,219,"OPEN IN BROWSER",Quiet);
+    textAt(160,246,s.detail,Ink,3);
+  }else{
+    textAt(160,13,setupPage?"2  OPEN SETUP":"1  JOIN WIFI",0x67FF);
+    char payload[80];
+    if(setupPage)snprintf(payload,sizeof payload,"http://%s/",s.detail);
+    else snprintf(payload,sizeof payload,"WIFI:T:WPA;S:%s;P:%s;;",s.title,s.line);
+    SetupQR qr;
+    if(qr.encode(payload)){
+      // Six pixels per module, full four-module white border on each side.
+      rect(49,27,222,222,0xffff);
+      for(int y=0;y<29;y++)for(int x=0;x<29;x++)
+        if(qr.pixels[y][x])rect(73+6*x,51+6*y,6,6,0);
+    }else textAt(160,150,"TAP MANUAL",Ink);
+    textAt(160,262,setupPage?s.detail:s.title,Ink);
+  }
+  pill(0,276,104,44,0x1930);textAt(52,298,setupPage==2?"QR":"MANUAL",Ink);
+  pill(108,276,100,44,Blue);textAt(158,298,setupPage?"WIFI":"NEXT",0);
+  pill(212,276,108,44,0x1930);textAt(266,298,"CANCEL",Ink);
+}
 static void paintCloud(){
-  displayed=cloud::screen();
+  auto next=cloud::screen();
+  if(next.portal&&(!displayed.portal||next.phone!=displayed.phone))setupPage=next.phone?1:0;
+  displayed=next;
+  if(displayed.portal){paintSetup(displayed);return;}
   const auto& s=displayed;
   textAt(160,25,removing?"FORGET WIFI":s.title,Ink,3);
   textAt(160,73,removing?"REMOVE LOCAL LINK":s.line,0x67FF);
@@ -428,8 +466,7 @@ static void paintCloud(){
     pill(32,116,256,60,0x57CD);textAt(160,146,label,0);
   }else textAt(160,128,s.detail,Ink);
   if(s.busy)return;
-  if(s.portal)textAt(160,210,"JOIN WIFI THEN OPEN IP",Quiet);
-  else if(removing||s.confirm||!s.linked){
+  if(removing||s.confirm||!s.linked){
     pill(35,186,250,60,removing?0xFAF0:Blue);
     textAt(160,216,removing?"FORGET":s.confirm?"CONFIRM":"SET UP",0,3);
   }else{
