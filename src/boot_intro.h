@@ -11,7 +11,9 @@ class BootIntro {
     uint16_t color=0;
     bool on=false;
   };
-  Shape parts[5];
+  Shape parts[5], irisMask;
+  uint16_t paper=0;
+  uint32_t clockMs=0;
   Shape stars[32];
   bool first=false,sky=false;
   EyeConfig cfg;
@@ -119,7 +121,7 @@ class BootIntro {
     if(titleAlpha<=0)return;
     Rect box=titleBounds();
     if(y<box.y0||y>box.y1||x1<box.x0||x0>box.x1)return;
-    const unsigned white=blend(0,0xF7DF,titleAlpha), blue=loading?white:blend(0,0x7CFF,titleAlpha);
+    const unsigned white=blend(paper,paper?0x0845:0xF7DF,titleAlpha), blue=loading?white:blend(0,0x7CFF,titleAlpha);
     auto line=[&](float ax,float ay,float bx,float by,float width,uint16_t col) {
       stroke(tx(ax,titleScale),ty(ay,titleScale),tx(bx,titleScale),ty(by,titleScale),
              width*titleScale,col,y,x0,x1,out,step);
@@ -144,12 +146,12 @@ class BootIntro {
       if(k>.02f) {
         float a=expression;
         if(a>.02f) {
-          const uint16_t pink=blend(0,0xFAD4,a);
+          const uint16_t pink=blend(paper,0xFAD4,a);
           if(variant==0) {
             // The cat is sideways. Grow a rounded tongue behind the two lobes.
             float tip=213+17*a, tilt=3*wiggle;
             line(213,0,tip,tilt,7*a,pink);
-            line(214,0,tip-3*a,tilt,1.1f*a,blend(0,0xC08C,a));
+            line(214,0,tip-3*a,tilt,1.1f*a,blend(paper,0xC08C,a));
           } else if(variant==1) {
             for(int side=-1;side<=1;side+=2){
               for(int i=-1;i<=1;i++){
@@ -313,24 +315,52 @@ private:
   // Advancing the ball incrementally costs the same after a minute of waiting.
   Ball moving;
   uint32_t simulated=0,flightMs=0,delayMs=0;
-  bool loading=false,released=false;
+  bool loading=false,released=false,waiting=false;
 public:
   bool loadingFrame(uint32_t elapsed,bool ready,Rect &dirty) {
     loading=true;
-    const unsigned gate=Catch+(first?Extra:0);
+    clockMs=elapsed;
+    // Stretch capture and opening by 50%, keeping the original farewell.
+    constexpr unsigned tail=(Duration-Catch)*3/2;
+    const unsigned gate=first?Catch+Extra:10000-tail;
     if(!released&&elapsed>=gate){
-      delayMs=elapsed-gate;
+      if(!ready)waiting=true;
+      if(waiting)delayMs=elapsed-gate;
       released=ready;
     }
-    const unsigned timeline=elapsed-delayMs;
-    uint32_t flightStart=gate-(Catch-Launch);
+    const unsigned flightStart=Launch+(first?Extra:0);
+    unsigned timeline=elapsed-delayMs;
+    if(!first){
+      if(timeline>=gate)timeline=Catch+(timeline-gate)*2/3;
+      else if(timeline>=Launch)timeline=Launch+(timeline-Launch)*(Catch-Launch)/(gate-Launch);
+    }
     flightMs=elapsed<flightStart?0:(released?gate+delayMs:elapsed)-flightStart;
-    return frame(timeline,dirty);
+    const auto oldPaper=paper;
+    const auto oldMask=bounds(irisMask);
+    int prior=last;
+    if(!frame(timeline,dirty))return false;
+    if(last==prior)return true;
+    paper=0;
+    irisMask=Shape{};
+    if(!sky){
+      unsigned local=timeline-(first?Extra:0);
+      if(local<Split+480){
+        paper=0xffff;
+        if(local>=Split){
+          float radius=345*smooth((local-Split)/480.f);
+          irisMask=ellipse(C,C,radius,radius,0,0);
+        }
+      }
+    }
+    dirty=join(dirty,join(oldMask,bounds(irisMask)));
+    if(oldPaper!=paper)dirty={0,0,465,465};
+    return true;
   }
   void reset(const EyeConfig &config=EyeConfig{},unsigned path=0,bool welcome=false) {
     first=welcome;sky=false;
     variant=path%4;
-    loading=released=false;simulated=flightMs=delayMs=0;
+    loading=released=waiting=false;simulated=flightMs=delayMs=0;
+    paper=0;irisMask=Shape{};
     moving=bounce(0,variant);
     cfg=config; previous={0,0,-1,-1}; last=-1;
     titleAlpha=0; titleScale=1;
@@ -339,7 +369,7 @@ public:
   bool frame(uint32_t elapsed,Rect &dirty) {
     dirty={0,0,-1,-1};
     if(elapsed>=(first?FirstDuration:Duration))return false;
-    int tick=int(uint64_t(elapsed+(loading?delayMs:0))*60/1000);
+    int tick=int(uint64_t(loading?clockMs:elapsed)*60/1000);
     if(tick==last)return true;
     last=tick;
     sky=first&&elapsed<Welcome;
@@ -387,7 +417,7 @@ public:
         }else b=bounce(time,variant);
         x=b.x; y=b.y;
         float contact=1-smooth((b.age-24)/65.f);
-        float flight=smooth(time/75.f);
+        float flight=smooth((loading?flightMs:time)/75.f);
         angle=atan2f(b.vy,b.vx);
         rx+=4*flight; ry-=3*flight;
         if(contact>0) {
@@ -399,7 +429,7 @@ public:
         }
         if(elapsed>=Catch) {
           float t=(ms-Catch)/(Split-Catch),u=1-t;
-          float tangent=loading?.14f:.12f;
+          float tangent=loading&&!first?.21f:.12f;
           float ax=x+b.vx*tangent,ay=y+b.vy*tangent;
           float k=fminf(1,210/fmaxf(1,sqrtf(ax*ax+ay*ay)));
           x=u*u*(u*x+3*t*ax*k);y=u*u*(u*y+3*t*ay*k);
@@ -409,8 +439,8 @@ public:
       uint16_t color=blend(0x7CFF,LightBlue,appear);
       if(loading){
         // Keep the entire flight white. Recover the iris seed during capture.
-        color=blend(LightBlue,0xffff,smooth((Split-ms)/420));
-        parts[4].color=0xffff;
+        color=blend(LightBlue,0x0845,smooth((Split-ms)/420));
+        parts[4].color=0x0845;
       }
       parts[0]=ellipse(C+x,C+y,rx*appear,ry*appear,angle,color);
     } else if(first&&elapsed>=Split){
@@ -437,7 +467,8 @@ public:
     return true;
   }
   void renderRow(int y,int x0,int x1,uint16_t *out,int step) const {
-    for(int x=x0;x<=x1;++x)out[(x-x0)*step]=0;
+    for(int x=x0;x<=x1;++x)out[(x-x0)*step]=paper;
+    if(irisMask.on)paint(irisMask,y,x0,x1,out,step,0,465);
     paintTitle(y,x0,x1,out,step);
     if(!sky)for(auto &s:parts)paint(s,y,x0,x1,out,step,0,465);
     if(first)for(auto &s:stars)if(s.on&&fabsf(y-s.y)<=s.rx+s.ry+1)paint(s,y,x0,x1,out,step,0,465);

@@ -1,8 +1,8 @@
-# Starheart build 15 · Kobra S1 case v0.14
+# Starheart build 16 · Kobra S1 case v0.14
 
 ## Startup
 
-Checks run during the intro. The white dot bounces against black until touch, motion, two fresh radar reports and a plausible battery reading have passed together for 420 ms. Disabled radar and CELL are exempt. Wi-Fi is optional. No timeout or skip. A failed input is retried and listed over serial every five seconds (0 means pending). The display dims during extended waits. Disable unused inputs before updating if the corresponding hardware is absent.
+Checks run during the intro. The dark dot bounces on white until touch, motion, two fresh radar reports and a plausible battery reading have passed together for 420 ms. Disabled radar and CELL are exempt. Wi-Fi is optional. No timeout or skip. A failed input is retried and listed over serial every five seconds (0 means pending). The display dims during extended waits. Disable unused inputs before updating if the corresponding hardware is absent.
 
 ## Clock
 
@@ -14,7 +14,7 @@ GIFT MODE → swipe right plays the farewell and enters standby. Hold the screen
 
 The hiding game waits for touch, handling or renewed radar presence. Face-down sleep and low power still take priority. A missed radar packet does not start the game. Preferred strokes and circles are learned across restarts. For gravity, run MOTION → DIRECTIONS in the final case.
 
-RESET opens a separate confirmation screen. Swipe across the red bar from left to right to erase the local star and restart. This clears settings, calibration, memories, imported clip cache, Wi-Fi credentials, pairing and equipped colors. It preserves firmware, SD files, hardware clock, web account and collection. If offline or unlink fails, remove the old entry in My stars. A new or reset star gets a 20.76 s welcome with a comet, heart constellation and its first encounter with a firefly. Regular boot and standby retain their 6.36 s timing.
+RESET opens a separate confirmation screen. Swipe across the red bar from left to right to erase the local star and restart. This clears settings, calibration, memories, imported clip cache, Wi-Fi credentials, pairing and equipped colors. It preserves firmware, SD files, hardware clock, web account and collection. If offline or unlink fails, remove the old entry in My stars. A new or reset star gets a 20.76 s welcome with a comet, heart constellation and its first encounter with a firefly. Regular boot takes 10 seconds, extending the bounce if checks are still pending at 8.2 seconds. Standby takes 6.36 seconds.
 
 
 NO SLEEP keeps the face awake for bench tests until disabled, rebooted or a low cell is detected. Manual lock and standby still work. Enable cell sensing for low battery detection. Power profiles still apply.

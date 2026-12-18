@@ -47,6 +47,10 @@ int main() {
   assert(hello.frame(BootIntro::FirstDuration-1,r));
   for(int y=0;y<466;++y)hello.renderRow(y,0,465,full.data()+466*y,1);
   assert(!hello.frame(BootIntro::FirstDuration,r));
+  BootIntro normal;normal.reset(EyeConfig{},variant);
+  for(unsigned ms=0;ms<10000;ms+=17)assert(normal.loadingFrame(ms,true,r));
+  assert(normal.loadingFrame(9999,true,r));
+  assert(!normal.loadingFrame(10000,true,r));
   // Simulate delayed hardware for both timelines, including the gift intro.
   for(bool gift:{false,true}){
     BootIntro pending;pending.reset(EyeConfig{},variant,gift);
@@ -57,19 +61,19 @@ int main() {
       assert(pending.loadingFrame(ms,false,r));
       if(ms<11000)continue;
       pending.renderRow(233,0,465,line,1);
-      assert(line[232]==0);
-      bool white=false;
-      for(int y=r.y0;y<=r.y1&&!white;++y){
+      assert(line[0]==0xffff);
+      bool ink=false;
+      for(int y=r.y0;y<=r.y1&&!ink;++y){
         pending.renderRow(y,r.x0,r.x1,line,1);
-        for(int x=0;x<=r.x1-r.x0;++x)if(line[x]==0xffff)white=true;
+        for(int x=0;x<=r.x1-r.x0;++x)if(line[x]==0x0845)ink=true;
       }
-      assert(white);
+      assert(ink);
       if(lastX>=0&&r.x0!=lastX)moved=true;
       lastX=r.x0;
     }
     assert(moved);
     assert(pending.loadingFrame(release,true,r));
-    unsigned finish=release+BootIntro::Split-BootIntro::Catch+(gift?BootIntro::Meeting:780);
+    unsigned finish=release+(gift?BootIntro::Split-BootIntro::Catch+BootIntro::Meeting:1800);
     assert(pending.loadingFrame(finish-1,true,r));
     assert(!pending.loadingFrame(finish,true,r));
   }
