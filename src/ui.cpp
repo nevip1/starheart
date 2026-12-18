@@ -39,8 +39,16 @@ static bool inMenu=false, redraw=false, sdReady=false;
 static bool booting=false;
 static BootIntro intro;
 static unsigned item=0;
-enum class View {Home,Detail,Live,Lock,Power,Cloud};
+enum class View {Home,Detail,Live,Lock,Power,Cloud,Update};
 static View view=View::Home;
+EnergyOptions energy;
+static EnergyOptions savedEnergy;
+RadarSense radar;
+CellSense cell;
+bool worn=false;
+static bool radarTab=false;
+static int confirmBuild=0;
+void refreshEnergy(){if(inMenu&&(view==View::Power||view==View::Home))redraw=true;}
 static Request request=Request::None;
 static unsigned preferred=5;
 static float axis[3],spin;
@@ -161,6 +169,9 @@ static void scanCard() {
 void init() {
   Preferences p;
   if (p.begin("starheart",true)) {
+    if(p.getBytesLength("energy")==sizeof energy)p.getBytes("energy",&energy,sizeof energy);
+    if(!energy.valid())energy=EnergyOptions{};
+    savedEnergy=energy;
     if(p.getBytesLength("clip")==sizeof imported){
       p.getBytes("clip",&imported,sizeof imported);
       if(imported.count>48)imported=Pack{};
@@ -224,9 +235,10 @@ bool enter() {
   inMenu=true; buttonFocus=false; item=0; redraw=true; return true;
 }
 void leave() {
-  if(memcmp(&settings,&saved,sizeof(settings))) {
+  if(memcmp(&settings,&saved,sizeof(settings))||memcmp(&energy,&savedEnergy,sizeof energy)) {
     Preferences p;
     if(p.begin("starheart",false)) {
+      if(p.putBytes("energy",&energy,sizeof energy)==sizeof energy)savedEnergy=energy;
       if(p.putBytes("settings",&settings,sizeof(settings))==sizeof(settings)) saved=settings;
       p.end();
     }
@@ -237,7 +249,7 @@ static cloud::Screen displayed;
 static bool removing=false;
 static int setupPage=0,pairPage=0;
 bool dirty() {
-  if(view==View::Cloud){
+  if(view==View::Cloud||view==View::Update){
     auto now=cloud::screen();
     if(memcmp(&now,&displayed,sizeof now)!=0)return true;
   }else if(view==View::Home){
@@ -310,6 +322,27 @@ bool gesture(int x,int y,int endX,int endY) {
       int card=(y>=104?2:0)+(x>=158?1:0);
       if(card==3){view=View::Cloud;removing=false;}
       else{const unsigned first[]={0,2,6};view=View::Detail;focus(first[card]);}
+    }else if(view==View::Power){
+      if(y>=258)view=View::Home;
+      else if(y>=8&&y<=51)radarTab=x>=160;
+      else if(radarTab){
+        if(y>=132&&y<173){energy.range=(energy.range+1)%4;radar=RadarSense{};}
+        if(y>=176&&y<216)energy.filter=(energy.filter+1)%3;
+        if(y>=218&&y<257)energy.wear^=1;
+      }else{
+        if(y>=152&&y<198&&x>=18&&x<302)energy.mode=(x-18)/95;
+        if(y>=204&&y<254){energy.cell^=1;cell=CellSense{};}
+      }
+    }else if(view==View::Update){
+      if(displayed.busy)return false;
+      if(y>=258){view=View::Cloud;confirmBuild=0;}
+      else if(y>=172&&y<242&&x>=25&&x<295){
+        if(!displayed.update)cloud::send(cloud::SyncNow);
+        else if(cell.percent<0||cell.percent>=30){
+          if(confirmBuild==displayed.update){cloud::approve(confirmBuild);confirmBuild=0;}
+          else confirmBuild=displayed.update;
+        }
+      }
     }else if(view==View::Cloud){
       if(displayed.busy)return false;
       if(displayed.portal){
@@ -332,7 +365,7 @@ bool gesture(int x,int y,int endX,int endY) {
         if(x>=160)removing=true;
         else cloud::send(cloud::Setup);
       }else if(menuRows&&y>=128&&y<188){
-        if(displayed.update&&x>=160)cloud::send(cloud::Install);
+        if(x>=160){confirmBuild=0;view=View::Update;cloud::send(cloud::SyncNow);}
         else if(!displayed.update||x<160)cloud::send(cloud::SyncNow);
       }else if(!menuRows&&y>=186&&y<247){
         if(removing){cloud::send(cloud::Forget);removing=false;}
@@ -425,6 +458,10 @@ static void textAt(int cx,int cy,const char *s,uint16_t color,int scale=2) {
   int x=cx-((int)strlen(s)*6-1)*scale/2;
   for(;*s;++s,x+=6*scale) {
     int k=*s>='A'&&*s<='Z'?*s-'A':*s>='0'&&*s<='9'?26+*s-'0':-1;
+    if(*s=='%'){
+      rect(x,cy-3*scale,2*scale,2*scale,color);rect(x+3*scale,cy+scale,2*scale,2*scale,color);
+      for(int i=0;i<5;i++)rect(x+i*scale,cy+(2-i)*scale,scale,scale,color);
+    }
     if(*s=='.')rect(x+2*scale,cy+2*scale,scale,scale,color);
     if(k<0)continue;
     for(int j=0;j<7;++j)for(int i=0;i<5;++i)
@@ -516,14 +553,17 @@ static void paintHub(){
   }
   // Live status light on the ONLINE card.
   disc(288,124,6,online?Green:displayed.update?0xFEC9:0x4A69);
-  const char *chips[]={"LIVE","CLIPS","LOCK","OFF"};
+  const char *chips[]={"LIVE","CLIPS","LOCK","PWR"};
   const uint16_t tones[]={0x47F7,0xFCF4,0x95BE,0xFAF0};
   for(int i=0;i<4;i++){
     int x=8+i*78;
     pill(x,208,72,44,mix(0,tones[i],46));
     textAt(x+36,230,chips[i],tones[i]);
   }
-  pill(60,262,200,50,Blue);textAt(160,287,"DONE",0,3);
+  pill(60,262,200,50,Blue);
+  char done[18]="DONE";
+  if(cell.percent>=0)snprintf(done,sizeof done,"DONE   %d%%",cell.percent);
+  textAt(160,287,done,0,cell.percent>=0?2:3);
 }
 // Shared look of the secondary screens: tinted pill buttons and a quiet BACK.
 static void button(int x,int y,int w,int h,const char *text,uint16_t tone,bool solid,int scale=2){
@@ -604,17 +644,59 @@ static void paintCloud(){
   textAt(160,menuRows?98:96,removing?"AND WIFI PASSWORD":s.detail,menuRows?mix(Quiet,tone,150):Ink);
   if(s.busy)return;
   if(menuRows){
-    if(s.update){
-      char label[22];snprintf(label,sizeof label,"INSTALL %d",s.update);
-      button(10,128,144,60,"SYNC",Green,true);
-      button(166,128,144,60,label,accents[0],true);
-    }else button(10,128,300,60,"SYNC NOW",Green,true,3);
+    button(10,128,144,60,"SYNC",Green,true);
+    button(166,128,144,60,"UPDATE",accents[0],s.update>0);
     button(10,196,144,56,"SET UP",tone,true);
     button(166,196,144,56,"FORGET",accents[7],false);
   }else if(removing||s.confirm||!s.linked){
     button(35,186,250,60,removing?"FORGET":s.confirm?"CONFIRM":"SET UP",removing?accents[7]:tone,true,3);
   }
   backButton(262,54,(removing||s.portal||s.confirm)?"CANCEL":"BACK");
+}
+static void energyPage(){
+  const char* tabs[]={"BATTERY","RADAR"};
+  segments(9,39,tabs,2,radarTab,radarTab?Blue:Green);
+  char v[32];
+  if(!radarTab){
+    uint16_t tone=cell.low?accents[7]:Green;
+    card(12,56,296,88,mix(0,tone,28));
+    pill(27,72,80,40,tone);rect(107,84,5,16,tone);pill(31,76,72,32,Panel);
+    if(cell.percent>0)pill(34,79,4+62*cell.percent/100,26,tone);
+    if(cell.percent>=0)snprintf(v,sizeof v,"%d%%",cell.percent);
+    else strcpy(v,energy.cell?"WAIT":"OFF");
+    textAt(204,88,v,Ink,4);
+    if(cell.percent>=0){
+      if(cell.minutes>0)snprintf(v,sizeof v,"%d MV  EST %d MIN",cell.mv,cell.minutes);
+      else snprintf(v,sizeof v,"%d MV  %s",cell.mv,cell.charging?"RISING":"ESTIMATE");
+    }else strcpy(v,energy.cell?"CHECK VOLTAGE":"USB ONLY");
+    textAt(160,125,v,tone);
+    const char* modes[]={"AUTO","ECO","FULL"};
+    segments(153,42,modes,3,energy.mode,Blue);
+    button(18,205,284,46,energy.cell?"CELL ON":"ENABLE CELL",tone,false);
+  }else{
+    card(12,55,296,71,Panel);
+    for(int r=28;r>=8;r-=10)disc(56,90,r,r==8&&radar.nearby?Green:mix(0,Blue,180-r*4));
+    textAt(196,77,!energy.range?"OFF":worn?"ON THE GO":!radar.valid?"NO SIGNAL":radar.nearby?"PRESENT":"CLEAR",Ink);
+    snprintf(v,sizeof v,"%d CM   %u VISITS",radar.cm,radar.visits);
+    textAt(196,105,radar.valid?v:"OT1   GPIO 5",Blue);
+    const char* range[]={"RANGE OFF","RANGE 1 M","RANGE 2 M","RANGE 3 M"};
+    const char* filter[]={"RESPONSE FAST","RESPONSE NORMAL","RESPONSE CALM"};
+    button(18,133,284,38,range[energy.range],Blue,false);
+    button(18,176,284,38,filter[energy.filter],accents[1],false);
+    button(18,219,284,36,energy.wear?"WEAR AUTO":"WEAR OFF",Green,false);
+  }
+  backButton(262,54,"BACK");
+}
+static void updatePage(){
+  displayed=cloud::screen();
+  if(displayed.update!=confirmBuild)confirmBuild=0;
+  bool low=cell.percent>=0&&cell.percent<30;
+  char v[32];snprintf(v,sizeof v,"BUILD %d",displayed.update);
+  textAt(160,35,"UPDATE",Ink,4);
+  textAt(160,87,displayed.busy?displayed.title:displayed.update?v:displayed.title,Blue);
+  textAt(160,129,low?"CHARGE TO 30%":confirmBuild?"KEEP POWER ON":displayed.update?"READY TO INSTALL":displayed.line,Ink);
+  button(25,172,270,70,displayed.busy?"WAIT":!displayed.update?"CHECK AGAIN":low?"LOW CELL":confirmBuild?"CONFIRM":"INSTALL",accents[0],true,3);
+  backButton(262,54,"BACK");
 }
 static void paintUtility(){
   bool off=view==View::Power;
@@ -659,6 +741,8 @@ static void paintUtility(){
 }
 void paintMenu() {
   clear();redraw=false;
+  if(view==View::Power){energyPage();return;}
+  if(view==View::Update){updatePage();return;}
   if(view==View::Home){paintHub();return;}
   if(view==View::Cloud){paintCloud();return;}
   if(view!=View::Detail){paintUtility();return;}

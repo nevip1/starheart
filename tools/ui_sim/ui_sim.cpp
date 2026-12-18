@@ -10,7 +10,7 @@
 #include <vector>
 SerialT Serial;
 namespace cloud{
-  static Screen scr;Screen screen(){return scr;}void send(Action){}
+  static Screen scr;Screen screen(){return scr;}void send(Action){} int approved=0;void approve(int v){approved=v;}
   void colors(uint16_t&,uint16_t&){}void localColor(){}
 }
 static const char* outDir="";
@@ -64,7 +64,12 @@ int main(int argc,char** argv){
   fresh();tap(40,230);assert(ui::dashboard());paint("live");
   fresh();tap(200,230);paint("lock");
   fresh();tap(280,230);paint("power");
+  tap(160,226);assert(ui::energy.cell);ui::cell.percent=78;ui::cell.mv=3970;paint("battery");
+  tap(230,26);tap(100,145);assert(ui::energy.range==3);paint("radar");
   fresh();tap(230,150);paint("online");
+  cloud::scr.update=8;tap(220,154);paint("update");
+  tap(160,210);assert(!cloud::approved);paint("approve");
+  tap(160,210);assert(cloud::approved==8);cloud::scr.update=0;
   fresh();tap(100,230);paint("clips2");
   // Wi-Fi setup (QR, second QR, manual) and account pairing (QR, big code).
   {auto keep=cloud::scr;

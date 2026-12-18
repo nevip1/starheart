@@ -1,0 +1,19 @@
+# Starheart build 5 · Kobra S1 case v0.14
+
+## PWR → RADAR
+
+The LD2410S uses its J2 OT1 serial output (pin 3) on IO5, plus 3V3 (pin 1) and common ground (pin 2). Verify the board revision and labelled pins before connecting with power removed. Leave RX and OT2 disconnected. Use the 115200 baud 8N1 minimal report mode (6E, state, cm low, cm high, 62). No firmware commands are sent to the sensor. NO SIGNAL also covers unsupported report formats. OFF ignores the stream but leaves the module powered.
+
+Select a 1, 2 or 3 m software boundary. Compare the displayed centimetres at a known distance with the case open and closed. Try FAST, NORMAL or CALM to change how long a presence or departure must persist. WEAR AUTO suppresses greetings while moving. Range alone does not measure left or right. Tilt steers the eyes. Test through the printed shell before fixing the sensor in place.
+
+## PWR → BATTERY
+
+Leave CELL disabled on USB alone. Verify the cell connector, polarity, protection and charge current compatibility independently before fitting a battery. The menu switch only enables measurements. With a verified single cell installed, enable CELL and wait six seconds. Compare the indicated millivolts against a meter on battery power. GPIO4 uses a candidate 3 or 1.5 divider factor based on ADC range. Disable CELL if the result disagrees. Voltage-based percentages and runtime are estimates. Runtime needs ten minutes and a fall of five points. RISING detects a voltage increase and can also occur after load changes. A full or already charging battery may show no animation. Neither input current nor charge cutoff is software controlled.
+
+AUTO dims in sleep, while worn and after absence. ECO limits brightness and frame rate and spaces out account sync. FULL keeps normal performance except for low battery. Use LOCK for pocket mode and swipe up twice to unlock. Deep sleep requiring BOOT is absent from the touch menu.
+
+## ONLINE → UPDATE
+
+Open UPDATE to check, tap INSTALL then CONFIRM with stable power. Background sync still fetches version metadata and store items. Only the displayed and approved build can install. Avoid disconnecting during flashing.
+
+Serial monitor at 115200: i prints telemetry, c previews a charge, v simulates low battery, x clears the simulation.

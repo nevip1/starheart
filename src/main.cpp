@@ -5,6 +5,7 @@
 // Serielle Befehle (VS Code: Stecker-Symbol "Serial Monitor", 115200 Baud):
 //   t = antippen   s = schütteln   z = müde   i = Sensorwerte   r0..r3 = Drehung testen
 #include <Arduino.h>
+#include <driver/uart.h>
 #include <esp_sleep.h>
 #include <driver/rtc_io.h>
 #include <cstring>
@@ -145,6 +146,21 @@ static Rect toLog(const Rect &r) {
   return {(int16_t)min(ax, bx), (int16_t)min(ay, by), (int16_t)max(ax, bx), (int16_t)max(ay, by)};
 }
 static uint16_t rowBuf[2][LCD_W > LCD_H ? LCD_W : LCD_H];   // je Kern eine Zeile
+static uint32_t boltStart=0;
+static int boltFrame=-1;
+// Time is latched once per frame before dispatching either render core.
+static void chargeRow(int y,int a,int b,uint16_t *dst,int step){
+  if(boltFrame<0||y<353||y>416)return;
+  int t=boltFrame;
+  int dy=y-362+int(6*sinf(t*.14f));
+  if(dy<0||dy>44)return;
+  int l=dy<24?236-dy*3/4:233-(dy-24)/3;
+  int r=dy<20?240-dy/3:248-(dy-20)*7/8;
+  int fade=min(12,min(t,108-t));
+  int k=fade*(dy>44-t*2?5:2);
+  uint16_t color=((k/3)<<11)|(k<<5)|k/2;
+  for(int x=max(a,l);x<=min(b,r);x++)dst[(x-a)*step]=color;
+}
 static void renderRows(int ya, int yb) {
   const Rect &pr = s_phys, &lr = s_log;
   const int w = pr.x1 - pr.x0 + 1;
@@ -168,6 +184,7 @@ static void renderRows(int ya, int yb) {
     if (ui::enabled()) ui::renderRow(ly, lr.x0, lr.x1, dst, dstStep);
     else {
       eye.renderRow(ly,lr.x0,lr.x1,dst,dstStep);
+      if(boltFrame>=0)chargeRow(ly,lr.x0,lr.x1,dst,dstStep);
       if(ring.filled)ring.overlay(ly,lr.x0,lr.x1,dst,dstStep,CFG.colIris==0xC8C2?0xFAF2:0x65DF);
     }
     if (tmp) for (int k = 0; k < n; ++k, out += step) *out = tmp[k];
@@ -267,9 +284,14 @@ static void drawChanges(const Eye::Coverage &a, const Eye::Coverage &b) {
   }
 }
 static bool drawFrame() {
+  int nextBolt=boltStart?int((millis()-boltStart)/20):-1;
+  if(nextBolt>108){nextBolt=-1;boltStart=0;}
+  bool pulse=nextBolt!=boltFrame;
+  boltFrame=nextBolt;
   uint32_t kShape = eye.shapeKey(), kOv = eye.overlayKey(), kZ = eye.zKey();
   if (!s_force && kShape == s_kShape && kOv == s_kOv) {
-    if(kZ==s_kZ)return false;
+    if(pulse)drawRect({216,352,251,417});
+    if(kZ==s_kZ)return pulse;
     // Moving Zs leave the prepared eye geometry and closed lids unchanged.
     eye.prepareZ();
     Rect z=eye.zRect();
@@ -341,6 +363,7 @@ static bool drawFrame() {
       drew = true;
     }
   }
+  if(pulse){drawRect({216,352,251,417});drew=true;}
   current ^= 1; hadMap=mapped;
   oldOutline = outline;
   oldCore[0] = core[0]; oldCore[1] = core[1];
@@ -585,6 +608,9 @@ static void handleImu(float dt) {
     eye.driveShake((jerk-.74f)/2.26f);
   else if (n && eye.mood() == Mood::AWAKE)
     eye.respond(Cue::Gentle);
+  if(ui::energy.wear&&handling.wear>0&&!jolts.busy()&&!touching&&eye.mood()==Mood::AWAKE){
+    eye.setTilt(true,.42f*sinf(now*.004f),.16f*cosf(now*.008f));tilting=true;return;
+  }
   if (jolts.busy() || handling.wear>0) {
     if (tilting && !touching) eye.setTilt(false,0,0);
     tilting = false;
@@ -603,6 +629,8 @@ static void handleImu(float dt) {
     case 2: lx = -vx; ly = -vy; break;
     default: lx = -vy; ly = vx; break;
   }
+  // Gaze follows measured tilt. Single-target range has no azimuth.
+  if(ui::radar.nearby&&!ui::worn){lx*=1.35f;ly*=1.15f;}
   float m = sqrtf(lx * lx + ly * ly);
   if (m > 0.35f) { if (m > 1) { lx /= m; ly /= m; } eye.setTilt(true, lx, ly); tilting = true; }
   else if (tilting) { eye.setTilt(false, 0, 0); tilting = false; }
@@ -649,7 +677,7 @@ static void handleSerial() {
     else if (c == 'k') { orientation=Orientation{};saveUpright=true;eye.setTilt(false,0,0);Serial.println("Hold upright to calibrate"); }
     else if (c == 'u') eye.respond(Cue::Flip);
     else if (c == 'l') eye.respond(Cue::Lift);
-    else if (c == 'c') eye.power(true,false);
+    else if (c == 'c') {eye.power(true,false);eye.react(Motion::Recharge);boltStart=millis();}
     else if (c == 'v') eye.power(false,true);
     else if (c == 'x') eye.power(false,false);
     else if (c == 's') eye.shake();
@@ -703,6 +731,7 @@ static void handleSerial() {
     else if (c == 'z') eye.forceSleepy();
     else if (c == 'i') {
       sensors::report();
+      Serial.printf("OT1 %d distance %d cm visits %u cell %d mV estimate %d%% wear %d\n",ui::radar.valid,ui::radar.cm,ui::radar.visits,ui::cell.mv,ui::cell.percent,ui::worn);
       auto &d=eye.clock;
       Serial.printf("Clock %04d-%02d-%02d %02d:%02d | bond %.2f side %.2f | gyro %.1f dps\n",d.year,d.month,d.day,d.hour,d.minute,eye.memory.bond,eye.memory.side,imu::rotation());
       Serial.printf("Upright ready=%d axis %.2f %.2f\n",orientation.ready,orientation.ux,orientation.uy);
@@ -719,6 +748,76 @@ static void handleSerial() {
 }
 
 // ---------- Start ----------
+static bool radarPort=false;
+static void startRadar(){
+  uart_config_t cfg{};
+  cfg.baud_rate=115200;cfg.data_bits=UART_DATA_8_BITS;cfg.stop_bits=UART_STOP_BITS_1;
+  cfg.parity=UART_PARITY_DISABLE;cfg.flow_ctrl=UART_HW_FLOWCTRL_DISABLE;cfg.source_clk=UART_SCLK_DEFAULT;
+  radarPort=uart_param_config(UART_NUM_1,&cfg)==ESP_OK&&
+    uart_set_pin(UART_NUM_1,UART_PIN_NO_CHANGE,STAR_RADAR_RX,UART_PIN_NO_CHANGE,UART_PIN_NO_CHANGE)==ESP_OK&&
+    uart_driver_install(UART_NUM_1,1024,0,0,nullptr,0)==ESP_OK;
+}
+static bool ecoNow(){
+  return ui::energy.mode==1||ui::cell.low||
+    (ui::energy.mode==0&&(ui::worn||eye.mood()==Mood::SLEEP||
+     (ui::radar.valid&&!ui::radar.nearby&&millis()-ui::radar.away>45000)));
+}
+static void senseHardware(uint32_t now){
+  static uint32_t poll=0,adc=0,refresh=0,moving=0,lastHello=0,lastPlay=0,lastApproach=0;
+  static bool walking=false,previous=false,wasCharging=false,wasLow=false;
+  static int farthest=0;
+  if(now-poll<20)return;
+  poll=now;
+  auto &r=ui::radar;
+  auto &c=ui::cell;
+  auto &o=ui::energy;
+  if(radarPort){
+    uint8_t bytes[96];
+    int n=uart_read_bytes(UART_NUM_1,bytes,sizeof bytes,0);
+    if(o.range)for(int i=0;i<n;++i)r.feed(bytes[i],now,o);
+  }
+  r.expire(now);
+  if(!pocket&&!ui::menu()&&handling.wear>0)moving=now;
+  ui::worn=o.wear&&moving&&now-moving<5000;
+  bool active=!pocket&&!ui::menu()&&!touching&&!body.hidden&&!orientation.flipped;
+  bool here=r.nearby&&!ui::worn&&!pocket;
+  if(ui::worn&&!walking&&active&&eye.settled())eye.react(Motion::Dangle);
+  walking=ui::worn;
+  if(here&&!previous&&active){
+    farthest=r.cm;lastPlay=now;
+    if(!lastHello||now-lastHello>18000||(now-lastHello>8500&&now-r.away<9000)){
+      if(eye.mood()==Mood::SLEEP||eye.mood()==Mood::SLEEPY)eye.poke();
+      if(now-r.away>600000)eye.react(Motion::Excited);
+      else if(lastHello&&now-r.away<9000)eye.react(Motion::Peekaboo);
+      else if(eye.settled())eye.react(r.visits%2?Motion::Hello:Motion::Inspect);
+      lastHello=now;
+    }
+  }
+  if(here!=previous){if(active||!here)eye.visit(here);previous=here;}
+  if(active&&here&&r.cm>0){
+    if(r.cm>farthest)farthest=r.cm;
+    if(eye.settled()&&farthest-r.cm>45&&now-lastApproach>12000){
+      eye.react(r.cm<55?Motion::Shy:Motion::Wonder);
+      farthest=r.cm;lastApproach=now;
+    }else if(eye.settled()&&now-lastPlay>90000){
+      eye.react((esp_random()&1)?Motion::Yoohoo:Motion::SideEye);lastPlay=now;
+    }
+  }
+  if(o.cell&&now-adc>=1000){
+    adc=now;
+    int sum=0;
+    for(int i=0;i<8;i++)sum+=analogReadMilliVolts(STAR_CELL_ADC);
+    int pin=sum/8;
+    // 100k/200k divider. Reject readings outside the single-cell window.
+    c.sample(pin<1500?pin*3:pin*3/2,now);
+  }
+  if(active&&(wasCharging!=c.charging||wasLow!=c.low)){
+    eye.power(c.charging,c.low);
+    if(c.charging&&!wasCharging){eye.react(Motion::Recharge);boltStart=now;}
+    wasCharging=c.charging;wasLow=c.low;
+  }
+  if(now-refresh>=500){refresh=now;ui::refreshEnergy();}
+}
 void setup() {
   if(esp_sleep_get_wakeup_cause()==ESP_SLEEP_WAKEUP_EXT0)rtc_gpio_deinit((gpio_num_t)PIN_BOOT);
   Serial.begin(115200);
@@ -728,6 +827,7 @@ void setup() {
 
   if (!disp::begin()) Serial.println("FEHLER: Display startet nicht");
   Serial.printf("Display-Treiber: %s (ID 0x%02X)\n", disp::panelName(), disp::panelId());
+  startRadar();
   ui::init();remember(true);eye.restore();eye.pack=ui::imported;
   ui::apply(CFG); eye.configure(CFG);
   disp::setBrightness(CFG.brightness);
@@ -787,6 +887,7 @@ void loop() {
   static Mood lastMood = Mood::AWAKE;
   static uint32_t sleepSince = 0; static bool screenOff = false;
 
+  senseHardware(millis());
   uint32_t now = micros();
   float dt = (now - last) / 1e6f; last = now;
   if (dt > 0.08f) dt = 0.08f;
@@ -798,7 +899,7 @@ void loop() {
   if(pocket!=wasPocket||millis()-cloudAt>=50){
     wasPocket=pocket;cloudAt=millis();
     if(cloud::tick(int(eye.mood()),eye.memory.bond,eye.personality.energy,eye.personality.curiosity,
-                 CFG.colIris,CFG.colWhite,pocket)){
+                 CFG.colIris,CFG.colWhite,pocket,ecoNow())){
       ui::apply(CFG);eye.configure(CFG);s_force=true;
     }
   }
@@ -897,7 +998,7 @@ void loop() {
   // Lange geschlafen -> Display ganz aus (spart Akku). Bewegung/Berührung weckt.
   if (eye.mood() == Mood::SLEEP) {
     if (!sleepSince) sleepSince = millis();
-    if (!screenOff && (body.hidden||millis() - sleepSince > 10UL * 60 * 1000)) { disp::setBrightness(0); disp::sleep(true); screenOff = true; }
+    if (!screenOff && (body.hidden||millis() - sleepSince > (ecoNow()?45000UL:600000UL))) { disp::setBrightness(0); disp::sleep(true); screenOff = true; }
   } else {
     sleepSince = 0;
     if (screenOff) { disp::sleep(false); screenOff = false; curBright = 0; s_force = true; nextFrame = now; }
@@ -921,6 +1022,7 @@ void loop() {
   if (screenOff) { delay(20); return; }
 
   uint8_t b = (uint8_t)(eye.brightness() * 255);
+  if(ecoNow())b=min(int(b),ui::cell.low?58:115);
   if (abs((int)b - (int)curBright) > 2) { disp::setBrightness(b); curBright = b; }
 
   // Fester Takt, verpasste Termine nicht in einem Schub nachholen.
@@ -930,6 +1032,7 @@ void loop() {
   uint32_t budget=cost<16500?16667:cost<21600?22222:cost<32000?33333:40000;
   uint32_t frameUs=(eye.dreaming()||eye.peeking())?budget:eye.mood()==Mood::SLEEP&&millis()-sleepSince>1500?50000:
     eye.settled()&&!testing?33333:budget;
+  if(ecoNow()&&frameUs<33333)frameUs=33333;
   if (bands[0] && (int32_t)(now - nextFrame) >= 0) {
     nextFrame=now+frameUs;
     if (drawFrame()) {

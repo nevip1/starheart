@@ -13,13 +13,13 @@
 #include <cJSON.h>
 #include <time.h>
 
-#define STARHEART_BUILD 4
+#define STARHEART_BUILD 5
 #define STRINGIFY_(x) #x
 #define STRINGIFY(x) STRINGIFY_(x)
 namespace cloud {
 static const char agent[]="starheart-143-prod:" STRINGIFY(STARHEART_BUILD) ":";
 struct Look { int rev; uint16_t iris,pupil; bool enabled; };
-struct Snapshot { int mood,bond,energy,curiosity,rev,iris,pupil; bool pocket; };
+struct Snapshot { int mood,bond,energy,curiosity,rev,iris,pupil; bool pocket,save; };
 struct Login {char ssid[33],pass[65],token[65];};
 static QueueHandle_t commands,views,stats,looks;
 static Look active{};
@@ -35,8 +35,14 @@ static void show(const char* title,const char* line="",const char* detail=""){
   xQueueOverwrite(views,&state);
 }
 Screen screen(){Screen s;if(views)xQueuePeek(views,&s,0);return s;}
-void send(Action a){if(commands)xQueueSend(commands,&a,0);}
-static Action receive(){Action a=None;xQueueReceive(commands,&a,0);return a;}
+struct Command{Action action;int build;};
+void send(Action a){Command c{a,0};if(commands&&a!=Install)xQueueSend(commands,&c,0);}
+void approve(int version){Command c{Install,version};if(commands&&version>STARHEART_BUILD)xQueueSend(commands,&c,0);}
+static Action receive(int *version=nullptr){
+  Command c{None,0};xQueueReceive(commands,&c,0);
+  if(version)*version=c.build;
+  return c.action;
+}
 static void hex(char* dest,const uint8_t* src,int n){
   while(n--){snprintf(dest,3,"%02x",*src++);dest+=2;}
 }
@@ -327,7 +333,7 @@ static void worker(void*){
   uint32_t due=millis();Snapshot s{};
   for(;;){
     delay(100);
-    auto a=receive();
+    int approved=0;auto a=receive(&approved);
     if(a==Setup){pairDevice();due=millis()+1000;continue;}
     if(a==Forget&&login.token[0]){
       state.busy=true;show("REMOVING");
@@ -338,17 +344,18 @@ static void worker(void*){
     if(s.pocket){if(WiFi.getMode()!=WIFI_OFF){radioOff();show("PAUSED");}due=millis();continue;}
     if(a!=Install&&a!=SyncNow&&int32_t(millis()-due)<0)continue;
     if(a==SyncNow){state.busy=true;show("SYNCING","STAR.NEVIP.DEV");}
-    if(WiFi.status()==WL_CONNECTED||connect(login))syncDevice(s,a==Install?state.update:0);
+    if(WiFi.status()==WL_CONNECTED||connect(login))syncDevice(s,a==Install?approved:0);
     else {state.update=0;show("OFFLINE","WILL RETRY");radioOff();}
     if(state.busy&&a==SyncNow){state.busy=false;xQueueOverwrite(views,&state);}
-    due=millis()+30000;
+    if(s.save)radioOff();
+    due=millis()+(s.save?300000:30000);
   }
 }
 void begin(){
   if(!prefs.begin("starcloud",false))return;
   if(prefs.getBytesLength("look")==sizeof active)prefs.getBytes("look",&active,sizeof active);
   views=xQueueCreate(1,sizeof(Screen));stats=xQueueCreate(1,sizeof(Snapshot));
-  commands=xQueueCreate(3,sizeof(Action));looks=xQueueCreate(1,sizeof(Look));
+  commands=xQueueCreate(3,sizeof(Command));looks=xQueueCreate(1,sizeof(Look));
   if(!views||!stats||!commands||!looks||xTaskCreatePinnedToCore(worker,"starcloud",16384,nullptr,1,nullptr,0)!=pdPASS){
     commands=nullptr;if(views)show("WIFI UNAVAILABLE");
   }
@@ -360,13 +367,13 @@ void localColor(){
   if(active.enabled){active.enabled=false;prefs.putBytes("look",&active,sizeof active);}
 }
 static int percent(float f){return int(constrain(f,0.f,1.f)*100+.5f);}
-bool tick(int mood,float bond,float energy,float curiosity,uint16_t iris,uint16_t pupil,bool pocket){
+bool tick(int mood,float bond,float energy,float curiosity,uint16_t iris,uint16_t pupil,bool pocket,bool save){
   if(!commands)return false;
   Look l;
   if(xQueueReceive(looks,&l,0)){
     if(prefs.putBytes("look",&l,sizeof l)==sizeof l){active=l;return true;}
   }
-  Snapshot s{mood,percent(bond),percent(energy),percent(curiosity),active.rev,iris,pupil,pocket};
+  Snapshot s{mood,percent(bond),percent(energy),percent(curiosity),active.rev,iris,pupil,pocket,save};
   xQueueOverwrite(stats,&s);return false;
 }
 }

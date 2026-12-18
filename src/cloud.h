@@ -9,8 +9,9 @@ struct Screen {
 };
 Screen screen();
 void send(Action);
+void approve(int version);
 void begin();
-bool tick(int mood,float bond,float energy,float curiosity,uint16_t iris,uint16_t pupil,bool pocket);
+bool tick(int mood,float bond,float energy,float curiosity,uint16_t iris,uint16_t pupil,bool pocket,bool save=false);
 void localColor();
 void colors(uint16_t &iris,uint16_t &pupil);
 }

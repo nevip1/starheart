@@ -42,3 +42,12 @@ bool bootFrame(uint32_t elapsed, Rect &area);
 void endBoot();
 void renderRow(int y, int x0, int x1, uint16_t *out, int step);
 }
+
+#include "awareness.h"
+namespace ui {
+extern EnergyOptions energy;
+extern RadarSense radar;
+extern CellSense cell;
+extern bool worn;
+void refreshEnergy();
+}

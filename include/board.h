@@ -46,3 +46,7 @@
 #define PIN_SD_MISO 40
 #define PIN_SD_SCLK 41
 #define PIN_BOOT    0
+
+// LD2410S OT1 -> IO5, RX only. No TX pin, no shared Wire traffic.
+#define STAR_RADAR_RX 5
+#define STAR_CELL_ADC 4
