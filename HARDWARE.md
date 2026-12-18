@@ -1,8 +1,16 @@
-# Starheart build 12 · Kobra S1 case v0.14
+# Starheart build 13 · Kobra S1 case v0.14
+
+## Startup
+
+The white loading screen waits for touch, live motion data, two fresh radar reports and a plausible battery reading. Disabled inputs show OFF and pass. After five seconds, RETRY restarts sampling. SKIP overrides missing inputs for this boot only. If touch is unavailable hold BOOT for two seconds or send lowercase s over serial. No internet connection is required to start.
+
+## Clock
+
+After a successful network time sync, the star uses Europe/Berlin time including daylight saving and writes the local calendar and seconds to the RTC. The RTC supplies the clock at offline startup. A manual clock edit lasts until the next network time sync.
 
 ## DEV
 
-GIFT MODE → swipe right plays the farewell and enters standby. Hold the screen for two seconds to restart. The next completed boot plays First Light once. The gift flag survives an interrupted intro. Colors, settings, bond, device pairing and Wi-Fi credentials remain in place. Use RESET instead to remove personal data before handing over a device.
+GIFT MODE → swipe right plays the farewell and enters standby. Hold the screen for two seconds to restart. The next boot plays First Light. Gifts opened through December 25, 2026 replay it on every restart through that date (Berlin time). If the clock is lost, the star favors replay until it knows the date. The gift flag survives an interrupted intro. Colors, settings, bond, device pairing and Wi-Fi credentials remain in place. Use RESET instead to remove personal data before handing over a device.
 
 The hiding game waits for touch, handling or renewed radar presence. Face-down sleep and low power still take priority. A missed radar packet does not start the game. Preferred strokes and circles are learned across restarts. For gravity, run MOTION → DIRECTIONS in the final case.
 
@@ -23,7 +31,9 @@ Select a 1, 2 or 3 m software boundary. Compare the displayed centimetres at a k
 
 CELL measurement defaults to on for new installations and resets. Saved choices are preserved. Turn it off for USB-only use. Verify the cell connector, polarity, protection and charge current compatibility independently before fitting a battery. The menu switch only enables measurements. With a verified single cell installed, open DEV → RADAR AND CELL, check CELL is enabled and wait two seconds. Compare the indicated millivolts against a meter on battery power. GPIO4 uses a candidate 3 or 1.5 divider factor based on ADC range. Disable CELL if the result disagrees. Voltage-based percentages and runtime are estimates. Runtime needs ten minutes and a fall of five points. The 250 ms sampler looks for a sustained voltage step over three samples. RISING and unplug effects are estimates. Load changes can mimic a cable event. A plateau alone never animates an unplug. A full or already charging battery may show no animation. Neither input current nor charge cutoff is software controlled.
 
-AUTO dims in sleep, while worn and after absence. ECO limits brightness and frame rate and spaces out account sync. FULL keeps normal performance except for low battery. Use LOCK for pocket mode and swipe up twice to unlock. Select LOCK → STANDBY → STANDBY for a 6.36-second nev :3 farewell at startup speed followed by timed light sleep. Hold the screen for two seconds to reboot. The radar and touch controller remain powered. This is not a battery disconnect.
+While external power is detected the star stays awake at the selected brightness and bypasses automatic dimming and frame caps. Manual standby and pocket lock still work. On disconnect the normal timer and saved power profile resume. A USB data host can provide frame activity. With a wall charger, keep CELL enabled. A voltage step is an estimate, so a connection already present at boot, load changes or a full battery can fool it.
+
+On battery, AUTO dims in sleep, while worn and after absence. ECO limits brightness and frame rate and spaces out account sync. FULL keeps normal performance except for low battery. Use LOCK for pocket mode and swipe up twice to unlock. Select LOCK → STANDBY → STANDBY for a 6.36-second nev :3 farewell at startup speed followed by timed light sleep. Hold the screen for two seconds to reboot. With CELL enabled, a sustained battery rise can also restart it after the standby voltage settles. A full battery or connecting before the baseline has settled may require touch. The radar and touch controller remain powered. This is not a battery disconnect.
 
 ## ONLINE → UPDATE
 

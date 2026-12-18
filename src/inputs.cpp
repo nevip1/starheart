@@ -253,14 +253,14 @@ bool read(Calendar &c){
   if(!v.valid())return false;
   c=v;return true;
 }
-bool set(const Calendar &c){
-  if(!c.valid())return false;
+bool set(const Calendar &c,int second){
+  if(!c.valid()||second<0||second>59)return false;
   uint8_t mode;
   if(!sensors::bus||!i2cRead(0x51,0,&mode,1)||!i2cWrite(0x51,0,mode&~0x22))return false;
   const int m[]={0,3,2,5,0,3,5,1,4,6,2,4};
   int y=c.year-(c.month<3);
   int weekday=(y+y/4-y/100+y/400+m[c.month-1]+c.day)%7;
-  Wire.beginTransmission(0x51);Wire.write(4);Wire.write(0);
+  Wire.beginTransmission(0x51);Wire.write(4);Wire.write(bcd(second));
   for(int n:{c.minute,c.hour,c.day,weekday,c.month,c.year-2000})Wire.write(bcd(n));
   return Wire.endTransmission()==0;
 }

@@ -52,4 +52,11 @@ extern CellSense cell;
 extern bool worn;
 extern bool noSleep;
 void refreshEnergy();
+struct Startup {
+  bool touch=false,motion=false,radar=false,battery=false;
+  bool ready()const{return touch&&motion&&radar&&battery;}
+  unsigned passed()const{return unsigned(touch)+motion+radar+battery;}
+};
+bool paintStartup(const Startup &s,uint32_t elapsed);
+void endStartup();
 }

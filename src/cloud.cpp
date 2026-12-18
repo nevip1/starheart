@@ -12,8 +12,11 @@
 #include <mbedtls/sha256.h>
 #include <cJSON.h>
 #include <time.h>
+#include <atomic>
+#include <esp_sntp.h>
+#include "star_time.h"
 
-#define STARHEART_BUILD 12
+#define STARHEART_BUILD 13
 #define STRINGIFY_(x) #x
 #define STRINGIFY(x) STRINGIFY_(x)
 namespace cloud {
@@ -120,12 +123,17 @@ static bool install(int version,int size,const char* sha){
   return esp_ota_end(ota)==ESP_OK&&esp_ota_set_boot_partition(slot)==ESP_OK;
 }
 static void radioOff(){WiFi.mode(WIFI_OFF);}
+// Never touch Wire from the network task.
+static std::atomic<bool> synced{false};
+bool takeTimeSync(){return synced.exchange(false);}
+static void syncedTime(struct timeval*){synced.store(true);}
 static bool connect(const Login& l){
   WiFi.mode(WIFI_STA);
   WiFi.begin(l.ssid,l.pass);
   for(int i=0;i<80&&WiFi.status()!=WL_CONNECTED;i++)delay(200);
   if(WiFi.status()!=WL_CONNECTED)return false;
-  configTime(0,0,"pool.ntp.org","time.cloudflare.com");
+  sntp_set_time_sync_notification_cb(syncedTime);
+  configTzTime(starTime::zone,"pool.ntp.org","time.cloudflare.com");
   for(int i=0;i<50&&time(nullptr)<1700000000;i++)delay(200);
   return time(nullptr)>=1700000000;
 }

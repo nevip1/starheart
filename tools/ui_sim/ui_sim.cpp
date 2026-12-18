@@ -37,6 +37,13 @@ static void fresh(){ui::leave();assert(ui::enter());}
 int main(int argc,char** argv){
   if(argc>1)outDir=argv[1];
   ui::init();
+  ui::Startup s{true,true,false,false};
+  assert(!s.ready()&&s.passed()==2);
+  assert(ui::paintStartup(s,600));shot("checking");
+  assert(ui::paintStartup(s,5200));shot("checkfailed");
+  s.radar=s.battery=true;ui::cell.percent=78;
+  assert(s.ready()&&ui::paintStartup(s,1700));shot("ready");
+  ui::endStartup();ui::cell=CellSense{};assert(!ui::enabled());
   snprintf(cloud::scr.title,26,"ONLINE");snprintf(cloud::scr.line,26,"NEV");cloud::scr.linked=true;
   assert(ui::enter());
   paint("home");

@@ -30,7 +30,7 @@ void update();                                     // in loop() aufrufen
 struct Calendar;
 namespace localClock {
 bool read(Calendar &c);
-bool set(const Calendar &c);
+bool set(const Calendar &c,int second=0);
 }
 namespace imu {float rotation();}
 

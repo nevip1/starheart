@@ -7,6 +7,10 @@
 #include <Arduino.h>
 #include <driver/uart.h>
 #include <esp_sleep.h>
+#include <esp_attr.h>
+#if __has_include("soc/usb_serial_jtag_reg.h")
+#include "soc/usb_serial_jtag_reg.h"
+#endif
 #include <driver/rtc_io.h>
 #include <cstring>
 #include <cstddef>
@@ -18,6 +22,7 @@
 #include "eye_config.h"
 #include "eye.h"
 #include "cloud.h"
+#include "star_time.h"
 #include "jolts.h"
 #include "handling.h"
 #include "motion_health.h"
@@ -62,15 +67,51 @@ static Eye eye(CFG);
 static Body body;
 static Memories savedBond;
 static uint32_t lastClock=0,lastSave=0;
-static void refreshClock(){
-  Calendar c;
-  if(localClock::read(c)){eye.clock=c;ui::showClock(c);}
+static bool networkClock=false,holidayReplay=false,giftPending=false;
+static void refreshClock(bool sync=false){
+  Calendar c;int seconds=0;
+  if(sync)networkClock=true;
+  bool online=networkClock&&starTime::local(time(nullptr),c,seconds);
+  if(online&&sync){
+    if(!localClock::set(c,seconds))Serial.println("RTC write failed; using network time");
+  }
+  if(online||localClock::read(c)){
+    eye.clock=c;ui::showClock(c);
+    if(holidayReplay&&!starTime::christmas(c)){
+      Preferences p;
+      if(p.begin("starheart",false)){
+        if(!p.isKey("xmas")||p.remove("xmas"))holidayReplay=false;
+        p.end();
+      }
+    }
+  }
   lastClock=millis();
 }
 #include "wake_hold.h"
 #include <WiFi.h>
 static bool pocket=false,standbyMode=false;
 static WakeHold wakeHold;
+static CableWake cableWake;
+static RTC_NOINIT_ATTR uint32_t restartToken;
+static constexpr uint32_t cableToken=0x53544342;
+static bool hostPower=false;
+static bool onCable(){return hostPower||ui::cell.powered();}
+// A USB data host transmits frames even with the serial monitor closed.
+// Wall adapters need the battery step detector instead.
+static void pollHost(uint32_t now){
+#if defined(USB_SERIAL_JTAG_FRAM_NUM_REG) && defined(REG_READ)
+  static bool init=false;
+  static uint32_t prev=0,last=0,seen=0;
+  if(now-last<75)return;
+  last=now;
+  uint32_t frame=REG_READ(USB_SERIAL_JTAG_FRAM_NUM_REG)&0x7ff;
+  if(init&&frame!=prev){hostPower=true;seen=now;}
+  else if(now-seen>1300)hostPower=false;
+  prev=frame;init=true;
+#else
+  (void)now;
+#endif
+}
 static void remember(bool load=false,bool force=false){
   if(!load){
     eye.memory.mood=uint8_t(eye.personality.irritation*255);
@@ -436,7 +477,9 @@ static bool prepareStar(bool &welcome){
     welcome=!remote.isKey("login");
     remote.end();
   }
-  welcome=welcome||local.getBool("gift",false);
+  giftPending=local.getBool("gift",false);
+  holidayReplay=local.getBool("xmas",false);
+  welcome=welcome||giftPending;
   local.end();
   return true;
 }
@@ -477,7 +520,7 @@ static void applyMenu(bool exit) {
       if(standbyMode){motor::stop();farewell();}
       disp::setBrightness(0);disp::sleep(true);
       if(standbyMode){
-        wakeHold=WakeHold{};
+        wakeHold=WakeHold{};cableWake=CableWake{};
         imu::standby();
       }
       pocket=true;return;
@@ -724,7 +767,7 @@ static void handleSerial() {
       if(digits==12){
         digits=-1;Calendar v;
         if(sscanf(stamp,"%4d%2d%2d%2d%2d",&v.year,&v.month,&v.day,&v.hour,&v.minute)==5&&localClock::set(v)){
-          refreshClock();Serial.println("RTC written");
+          networkClock=false;refreshClock();Serial.println("RTC written");
         }else Serial.println("RTC error");
       }
       continue;
@@ -833,9 +876,88 @@ static void startRadar(){
     uart_driver_install(UART_NUM_1,1024,0,0,nullptr,0)==ESP_OK;
 }
 static bool ecoNow(){
+  if(onCable())return false;
   return ui::energy.mode==1||ui::cell.low||
     (ui::energy.mode==0&&(ui::worn||eye.mood()==Mood::SLEEP||
      (ui::radar.valid&&!ui::radar.nearby&&millis()-ui::radar.away>45000)));
+}
+static int batteryMv(){
+  int sum=0;
+  for(int i=0;i<8;i++)sum+=analogReadMilliVolts(STAR_CELL_ADC);
+  int pin=sum/8;
+  return pin<1500?pin*3:pin*3/2;
+}
+static void pollRadar(uint32_t now){
+  auto &r=ui::radar;
+  auto &o=ui::energy;
+  if(radarPort){
+    uint8_t bytes[96];
+    int n=uart_read_bytes(UART_NUM_1,bytes,sizeof bytes,0);
+    if(o.range)for(int i=0;i<n;++i)r.feed(bytes[i],now,o);
+  }
+  r.expire(now);
+}
+// While the display is white only the centre canvas is sent. No idle
+// reactions or sleep timers run until the checks finish.
+static void startupChecks(){
+  uint32_t started=millis(),adc=started-250,paint=started-100;
+  uint32_t stable=0;
+  bool released=false,dimmed=false,rendered=false;
+  int pressed=0;
+  WakeHold key;
+  ui::Startup s;
+  cloud::tick(int(eye.mood()),eye.memory.bond,eye.personality.energy,
+              eye.personality.curiosity,CFG.colIris,CFG.colWhite,false,ecoNow());
+  for(;;){
+    uint32_t now=millis(),age=now-started;
+    pollHost(now);
+    if(cloud::takeTimeSync())refreshClock(true);
+    sensors::service();
+    pollRadar(now);
+    if(ui::energy.cell&&now-adc>=250){
+      adc=now;ui::cell.sample(batteryMv(),now);
+    }
+    float ax,ay,az;
+    s.motion=imu::read(ax,ay,az)&&ax*ax+ay*ay+az*az>.01f;
+    int16_t px=0,py=0;
+    auto touchState=touch::read(px,py);
+    s.touch=touchState!=touch::State::Error&&sensors::ready(I2C_TOUCH);
+    s.battery=!ui::energy.cell||ui::cell.percent>=0;
+    s.radar=!ui::energy.range||(ui::radar.valid&&ui::radar.packets>=2&&now-ui::radar.last<3000);
+    if(!s.ready())stable=0;
+    else if(!stable)stable=now;
+    if(stable&&now-stable>=420&&age>=1700)break;
+    if(age>=5000&&!s.ready()){
+      if(key.update(digitalRead(PIN_BOOT)==LOW,now)||(Serial.available()&&Serial.read()=='s'))break;
+      if(touchState==touch::State::Down&&released){
+        int x,y;physToLog(px,py,x,y);
+        x-=73;y-=73;
+        pressed=y>=263&&y<=311?(x>=13&&x<153?1:x>=167&&x<307?2:0):0;
+      }else if(touchState==touch::State::Up){
+        released=true;
+        if(pressed==2)break;
+        if(pressed==1){
+          started=now;released=false;ui::radar=RadarSense{};ui::cell=CellSense{};
+          if(!radarPort&&ui::energy.range)startRadar();
+        }
+        pressed=0;
+      }else pressed=0;
+    }else {released=false;pressed=0;}
+    bool dim=age>20000;
+    if(dim!=dimmed){dimmed=dim;disp::setBrightness(dim?12:min(95,int(CFG.brightness)));}
+    if(now-paint>=(dim?400u:65u)){
+      paint=now;
+      rendered=ui::paintStartup(s,age);
+      if(rendered)drawRect({73,73,392,392});
+      else {Serial.println("Check screen unavailable, s to skip");delay(150);}
+    }
+    delay(24);
+  }
+  ui::endStartup();
+  int level=dimmed?12:min(95,int(CFG.brightness));
+  for(int i=15;i>=0;i--){disp::setBrightness(level*i*i/225);delay(14);}
+  disp::fill(0);
+  disp::setBrightness(CFG.brightness);
 }
 static void senseHardware(uint32_t now){
   static uint32_t poll=0,adc=0,refresh=0,moving=0,lastHello=0,lastPlay=0,lastApproach=0;
@@ -846,12 +968,7 @@ static void senseHardware(uint32_t now){
   auto &r=ui::radar;
   auto &c=ui::cell;
   auto &o=ui::energy;
-  if(radarPort){
-    uint8_t bytes[96];
-    int n=uart_read_bytes(UART_NUM_1,bytes,sizeof bytes,0);
-    if(o.range)for(int i=0;i<n;++i)r.feed(bytes[i],now,o);
-  }
-  r.expire(now);
+  pollRadar(now);
   if(!pocket&&!ui::menu()&&handling.wear>0)moving=now;
   ui::worn=o.wear&&moving&&now-moving<5000;
   bool active=!pocket&&!ui::menu()&&!touching&&!body.hidden&&!orientation.flipped;
@@ -886,25 +1003,21 @@ static void senseHardware(uint32_t now){
   }
   if(o.cell&&now-adc>=250){
     adc=now;
-    int sum=0;
-    for(int i=0;i<8;i++)sum+=analogReadMilliVolts(STAR_CELL_ADC);
-    int pin=sum/8;
-    // 100k/200k divider. Reject readings outside the single-cell window.
-    c.sample(pin<1500?pin*3:pin*3/2,now);
+    c.sample(batteryMv(),now);
   }
-  static uint32_t unplugAt=0;
-  if(c.unplugged){unplugAt=now;c.unplugged=false;}
-  if(!o.cell||!c.mv){
-    unplugAt=0;
+
+  pollHost(now);
+  bool power=onCable();
+  if(!power&&(!o.cell||!c.mv)&&!wasCharging){
     wasLow=wasCharging=false;
     eye.personality.charging=eye.personality.low=false;
-  }else if(active&&(wasCharging!=c.charging||wasLow!=c.low)){
-    if(wasCharging&&!c.charging&&unplugAt&&now-unplugAt<3000&&!c.low){
+  }else if(active&&(wasCharging!=power||wasLow!=c.low)){
+    if(wasCharging&&!power&&!c.low&&(!o.cell||c.mv)){
       eye.unplug();boltStart=now;reverseBolt=true;
     }
-    eye.power(c.charging,c.low);
-    if(c.charging&&!wasCharging){boltStart=now;reverseBolt=false;}
-    unplugAt=0;wasCharging=c.charging;wasLow=c.low;
+    eye.power(power,c.low);
+    if(power&&!wasCharging){boltStart=now;reverseBolt=false;}
+    wasCharging=power;wasLow=c.low;
   }
   if(now-refresh>=500){refresh=now;ui::refreshEnergy();}
 }
@@ -915,17 +1028,18 @@ void setup() {
   Serial.println("\n*** Starheart startet ***");
   eyeSeed(esp_random());
 
-  if (!disp::begin()) Serial.println("FEHLER: Display startet nicht");
+  if (!disp::begin()){Serial.println("FEHLER: Display startet nicht");delay(2000);ESP.restart();return;}
   Serial.printf("Display-Treiber: %s (ID 0x%02X)\n", disp::panelName(), disp::panelId());
   bool welcome=false;
   while(!prepareStar(welcome)){
     Serial.println("Storage unavailable, retrying in 2s");
     delay(2000);
   }
+  disp::setBrightness(55);disp::fill(0xffff);
   startRadar();
   ui::init();remember(true);eye.restore();eye.pack=ui::imported;
   ui::apply(CFG); eye.configure(CFG);
-  disp::setBrightness(CFG.brightness);
+  disp::setBrightness(min(95,int(CFG.brightness)));
   pinMode(PIN_BOOT,INPUT_PULLUP);
 
   for (auto &band : bands)
@@ -948,6 +1062,11 @@ void setup() {
   uint32_t tSpr = millis();
   bool spr = eye.buildSprites();
   Serial.printf("Teile vorberechnet: %s (%lu ms)\n", spr ? "ok" : "FEHLER, langsamer Modus", millis() - tSpr);
+  bool cableBoot=restartToken==cableToken;
+  restartToken=0;
+  startupChecks();
+  if(cableBoot&&ui::cell.mv)ui::cell.cableStart(millis());
+  welcome=welcome||(holidayReplay&&starTime::christmas(eye.clock));
   bool seamless=false;
   if (ui::beginBoot(esp_random()%4,welcome)) {
     seamless=ui::builtInBoot();
@@ -969,7 +1088,15 @@ void setup() {
     ui::endBoot();
     if(welcome){
       Preferences p;
-      if(p.begin("starheart",false)){if(p.putBool("greeted",true)&&p.isKey("gift"))p.remove("gift");p.end();}
+      if(p.begin("starheart",false)){
+        if(p.putBool("greeted",true)&&giftPending){
+          // Save replay before consuming the one-shot gift. A power cut
+          // anywhere in the intro leaves at least one of the flags set.
+          if(starTime::christmas(eye.clock))holidayReplay=p.putBool("xmas",true)>0;
+          if(holidayReplay||!starTime::christmas(eye.clock))p.remove("gift");
+        }
+        p.end();
+      }
     }
   }
   if (!seamless) disp::fill(0);
@@ -986,9 +1113,14 @@ void loop() {
   static Mood lastMood = Mood::AWAKE;
   static uint32_t sleepSince = 0; static bool screenOff = false;
 
+  if(cloud::takeTimeSync())refreshClock(true);
   if(!standbyMode)senseHardware(millis());
   if(ui::cell.low)ui::noSleep=false;
-  eye.noSleep=ui::noSleep;
+  static bool wasPowered=false;
+  bool powered=onCable();
+  if(powered!=wasPowered&&!pocket)eye.poke();
+  wasPowered=powered;
+  eye.noSleep=ui::noSleep||powered;
   uint32_t now = micros();
   float dt = (now - last) / 1e6f; last = now;
   if (dt > 0.08f) dt = 0.08f;
@@ -1009,7 +1141,14 @@ void loop() {
     sensors::service();
     int16_t x,y;
     bool down=touch::read(x,y)==touch::State::Down;
-    if(wakeHold.update(down,millis())||digitalRead(PIN_BOOT)==LOW){
+    static uint32_t lastCable=0;
+    bool plugged=false;
+    if(ui::energy.cell&&WiFi.getMode()==WIFI_OFF&&millis()-lastCable>=220){
+      lastCable=millis();
+      plugged=cableWake.update(batteryMv());
+    }
+    if(plugged||wakeHold.update(down,millis())||digitalRead(PIN_BOOT)==LOW){
+      restartToken=plugged?cableToken:0;
       ESP.restart();
       return;
     }
@@ -1089,7 +1228,7 @@ void loop() {
     Calendar target;
     if(ui::takeTime(target)){
       bool ok=localClock::set(target);
-      if(ok)refreshClock();
+      if(ok){networkClock=false;refreshClock();}
       ui::timeResult(ok&&eye.clock.date()==target.date()&&eye.clock.hour==target.hour&&eye.clock.minute==target.minute);
     }
   }
@@ -1145,7 +1284,7 @@ void loop() {
 
   if (screenOff) { delay(20); return; }
 
-  uint8_t b = (uint8_t)(eye.brightness() * 255);
+  uint8_t b = powered?CFG.brightness:(uint8_t)(eye.brightness() * 255);
   if(ecoNow())b=min(int(b),ui::cell.low?58:115);
   if (abs((int)b - (int)curBright) > 2) { disp::setBrightness(b); curBright = b; }
 

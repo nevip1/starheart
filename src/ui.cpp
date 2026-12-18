@@ -36,7 +36,7 @@ static constexpr int Size=320, Offset=(466-Size)/2;
 static constexpr uint16_t cream=0xEEFB;
 static constexpr uint16_t Ink=0xE71F, Blue=0x54BF, Quiet=0x7BEF, Panel=0x0843;
 static bool inMenu=false, redraw=false, sdReady=false;
-static bool booting=false;
+static bool booting=false,checking=false;
 static BootIntro intro;
 static unsigned item=0;
 enum class View {Home,Dev,Gift,Reset,Erasing,ResetFailed,Hardware,Detail,Live,Lock,Power,Cloud,Update,Standby};
@@ -695,7 +695,7 @@ static void energyPage(){
     textAt(204,88,v,Ink,4);
     if(cell.percent>=0){
       if(cell.minutes>0)snprintf(v,sizeof v,"EST %d MIN",cell.minutes);
-      else snprintf(v,sizeof v,"%s",cell.charging?"RISING":"ESTIMATE");
+      else snprintf(v,sizeof v,"%s",cell.charging?"RISING":cell.powered()?"ON POWER":"ESTIMATE");
     }else strcpy(v,energy.cell?"CHECK VOLTAGE":"USB ONLY");
     textAt(160,125,v,tone);
     const char* modes[]={"AUTO","ECO","FULL"};
@@ -764,7 +764,7 @@ static void paintUtility(){
     textAt(160,108,off?"STANDBY":"POCKET",Ink,3);
     card(8,128,304,46,mix(0,tone,36));
     textAt(160,143,off?"HOLD SCREEN 2 SEC":"SWIPE UP TWICE",mix(Quiet,tone,150));
-    textAt(160,162,off?"TO WAKE":"TO UNLOCK",Ink);
+    textAt(160,162,off?(energy.cell?"OR CONNECT POWER":"TO WAKE"):"TO UNLOCK",Ink);
     if(off)button(35,181,250,62,"STANDBY",tone,true,3);
     else{
       button(10,181,144,62,"LOCK",tone,true,3);
@@ -785,8 +785,8 @@ void paintMenu() {
     textAt(160,27,"GIFT MODE",Blue,3);
     textAt(160,66,"KEEP LOOK AND MEMORY",Ink);
     textAt(160,91,"WIFI STAYS LINKED",Quiet);
-    textAt(160,122,"HOLD 2S TO WAKE",Ink);
-    textAt(160,149,"PLAY FIRST LIGHT",Blue);
+    textAt(160,122,energy.cell?"USB OR HOLD 2S":"HOLD 2S TO WAKE",Ink);
+    textAt(160,149,date.valid()&&date.date()>20261225?"PLAY FIRST LIGHT":"REPLAY THRU DEC 25",Blue);
     auto c=cloud::screen();
     button(10,180,300,64,cell.low?"LOW CELL":c.busy||c.portal||c.pairing?"CLOSE WIFI TASK":"SWIPE RIGHT TO ARM",Blue,false);
     backButton(262,54,"CANCEL");return;
@@ -934,6 +934,42 @@ void paintMenu() {
   textAt(243,288,"DONE",buttonFocus&&item==10?0:Ink,3);
   if(buttonFocus&&item!=10)rect(0,rowTop[item]+6,4,rowHeight[item]-12,0xFFFF);
 }
+bool paintStartup(const Startup &s,uint32_t elapsed){
+  if(!alloc())return false;
+  checking=true;
+  memset(canvas,255,Size*Size*sizeof(uint16_t));
+  constexpr uint16_t navy=0x08E8,sky=0x19DD,soft=0xEF7F;
+  bool failed=elapsed>=5000&&!s.ready();
+  float phase=elapsed*.004f;
+  int gaze=int(7*sinf(phase)),bob=int(3*cosf(phase));
+  for(int side:{-1,1}){
+    int cx=160+side*30;
+    pill(cx-27,12+bob,54,62,sky);
+    disc(cx-side*7+gaze,44+bob,14,navy);
+  }
+  textAt(160,101,failed?"CHECK STAR":s.ready()?"READY":"WAKING UP",navy,3);
+  pill(29,124,262,8,soft);
+  if(s.passed())pill(29,124,65*s.passed()+2,8,sky);
+  const char* labels[]={"MOTION","TOUCH","RADAR","BATTERY"};
+  const bool ok[]={s.motion,s.touch,s.radar,s.battery};
+  char pct[12];snprintf(pct,sizeof pct,"%d%%",cell.percent);
+  for(int i=0;i<4;i++){
+    int y=156+27*i;
+    bool off=(i==2&&!energy.range)||(i==3&&!energy.cell);
+    uint16_t color=off?0x634E:ok[i]?0x03AF:failed?0xB9A6:sky;
+    disc(40,y,5,color);
+    textLeft(55,y,labels[i],navy);
+    textRight(280,y,off?"OFF":ok[i]?(i==3?pct:"OK"):failed?"RETRY":"...",color);
+  }
+  if(failed){
+    pill(13,263,140,48,sky);textAt(83,287,"RETRY",0xffff);
+    pill(167,263,140,48,soft);textAt(237,287,"SKIP",navy);
+  }else{
+    for(int k=0;k<3;++k)disc(140+20*k,286+int(4*sinf(phase*2-k)),4,sky);
+  }
+  return true;
+}
+void endStartup(){checking=false;release();}
 bool beginBoot(unsigned variant,bool welcome) {
   booting=true;
   EyeConfig cfg; apply(cfg); intro.reset(cfg,variant,welcome);
@@ -947,11 +983,11 @@ void renderRow(int y,int x0,int x1,uint16_t *out,int step) {
   if(!guiding){                                 // plain copy: black border, then one canvas row
     int x=x0;
     if(canvas&&y>=Offset&&y<Offset+Size){
-      const uint16_t *src=canvas+(y-Offset)*Size-Offset;
-      for(;x<Offset&&x<=x1;++x,out+=step)*out=0;
-      for(;x<Offset+Size&&x<=x1;++x,out+=step)*out=src[x];
+      const uint16_t *src=canvas+(y-Offset)*Size;
+      for(;x<Offset&&x<=x1;++x,out+=step)*out=checking?0xffff:0;
+      for(;x<Offset+Size&&x<=x1;++x,out+=step)*out=src[x-Offset];
     }
-    for(;x<=x1;++x,out+=step)*out=0;
+    for(;x<=x1;++x,out+=step)*out=checking?0xffff:0;
     return;
   }
   for(int x=x0;x<=x1;++x,out+=step){

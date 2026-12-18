@@ -32,6 +32,13 @@ int main(){
  for(int i=24;i<=26;i++)fast.sample(3780,i*250);
  assert(!fast.charging&&fast.unplugged);
  fast.sample(3780,6750);assert(!fast.unplugged);
+ CellSense dock;
+ for(int i=1;i<=8;i++)dock.sample(3950,i*250);
+ dock.cableStart(2100);
+ for(int i=9;i<=1200;i++)dock.sample(3950,i*250);
+ assert(!dock.charging&&dock.powered());
+ for(int i=1201;i<=1203;i++)dock.sample(3800,i*250);
+ assert(!dock.powered()&&dock.unplugged);
  CellSense c;
  for(int i=1;i<=8;i++)c.sample(3800,i*1000);
  assert(c.percent==50&&!c.charging);
