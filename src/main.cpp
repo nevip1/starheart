@@ -1049,9 +1049,7 @@ void setup() {
     for(;;){
       uint32_t now=millis(),elapsed=now-t;
       bool ready=checks.poll(now);
-      Rect strip;
-      if(!ui::loadingFrame(elapsed,ready,area,strip))break;
-      if(!strip.empty())drawRect(strip);
+      if(!ui::loadingFrame(elapsed,ready,area,drawRect))break;
       int target=!ready&&elapsed>20000?18:int(CFG.brightness);
       if(target!=brightness){disp::setBrightness(target);brightness=target;}
       if(!area.empty())drawRect(area);

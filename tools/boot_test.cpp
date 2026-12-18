@@ -50,10 +50,10 @@ int main() {
   BootIntro normal;normal.reset(EyeConfig{},variant);
   for(unsigned f=0;f<600;++f){
     unsigned ms=f*1000/60;
-    Rect strip;
-    assert(normal.loadingFrame(ms,true,r,&strip));
+    auto checkBand=[](const Rect &strip){assert(strip.y1-strip.y0<32);};
+    assert(normal.loadingFrame(ms,true,r,checkBand));
     if(ms>2600&&ms<8100)assert(!r.empty());
-    if(!strip.empty())assert(strip.y1-strip.y0<32);
+
     if(ms==1400){
       uint16_t pixel;
       normal.renderRow(100,233,233,&pixel,1);

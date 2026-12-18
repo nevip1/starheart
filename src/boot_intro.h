@@ -13,6 +13,11 @@ class BootIntro {
   };
   Shape parts[5];
   int whiteRows=0;
+  float bloom=0;
+  static constexpr float Origin=313.5f, Full=395.f;
+  static float reach(float radius,float dy){
+    return sqrtf(fmaxf(0,radius*radius-dy*dy));
+  }
 
   uint32_t clockMs=0;
   Shape stars[32];
@@ -318,7 +323,7 @@ private:
   uint32_t simulated=0,flightMs=0,delayMs=0;
   bool loading=false,released=false,waiting=false;
 public:
-  bool loadingFrame(uint32_t elapsed,bool ready,Rect &dirty,Rect *strip=nullptr) {
+  bool loadingFrame(uint32_t elapsed,bool ready,Rect &dirty,void (*send)(const Rect&)=nullptr) {
     loading=true;
     clockMs=elapsed;
     // Stretch capture and opening by 50%, keeping the original farewell.
@@ -329,38 +334,58 @@ public:
       if(waiting)delayMs=elapsed-gate;
       released=ready;
     }
-    const unsigned flightStart=Launch+(first?Extra:0);
+    // Give the colon time to open before the dark seed springs free.
+    constexpr unsigned pause=480;
+    unsigned start=Launch+(first?Extra:0),flightStart=start+pause;
     unsigned timeline=elapsed-delayMs;
-    if(!first){
-      if(timeline>=gate)timeline=Catch+(timeline-gate)*2/3;
-      else if(timeline>=Launch)timeline=Launch+(timeline-Launch)*(Catch-Launch)/(gate-Launch);
-    }
+    if(timeline>=gate)timeline=start+(Catch-Launch)+(timeline-gate)*(first?3:2)/3;
+    else if(timeline>=flightStart)timeline=start+(timeline-flightStart)*(Catch-Launch)/(gate-flightStart);
+    else if(timeline>=start-150)timeline=timeline<flightStart-150?start-150:timeline-pause;
     flightMs=elapsed<flightStart?0:(released?gate+delayMs:elapsed)-flightStart;
-    if(strip)*strip={0,0,-1,-1};
     int prior=last;
     if(!frame(timeline,dirty))return false;
     if(last==prior)return true;
-    // A moving edge only needs one new strip per frame, even at full width.
-    int rows=0;
-    if(!sky){
-      float local=timeline-(first?Extra:0);
-      float enter=smooth((float(elapsed)-flightStart+40)/470);
-      float exit=smooth((local-Catch)/420);
-      rows=int(466*enter*(1-exit)+.5f);
+    float old=bloom;
+    float t=clamp((float(elapsed)-start+150)/720);
+    bloom=Full*smooth(t);
+    int rows=466;
+    if(timeline>=gate)rows=int(466*(1-smooth((timeline-gate)/(first?420.f:630.f)))+.5f);
+    if(elapsed>=start-150&&elapsed<flightStart){
+      float wind=clamp((float(elapsed)-flightStart+150)/150);
+      float pull=.15f*wind*wind*(1-wind);
+      float r=4.8f+9.2f*smooth(t*3);
+      titleAlpha=1-smooth(t*4+.63f);
+      parts[0]=ellipse(Origin-moving.vx*pull,C-moving.vy*pull,r,r,0,blend(0xffff,0x0845,smooth(t*6)));
+      dirty=join(dirty,bounds(parts[0]));
+      previous=join(previous,bounds(parts[0]));
     }
-    if(rows!=whiteRows){
-      int lo=rows<whiteRows?rows:whiteRows,hi=rows+whiteRows-lo;
-      Rect band={0,int16_t(lo),465,int16_t(hi-1)};
-      if(strip)*strip=band;else dirty=join(dirty,band);
-      whiteRows=rows;
+    int oldRows=whiteRows;
+    whiteRows=rows;
+    auto emit=[&](Rect band){
+      if(!band.empty()){if(send)send(band);else dirty=join(dirty,band);}
+    };
+    // Update only the two arcs crossing each band. Skip the filled interior.
+    if(old!=bloom){
+      for(int y=0;y<466;y+=32){
+        int end=y+31<466?y+31:465;
+        float nearY=fmaxf(0,fmaxf(y-C,C-end)),farY=fmaxf(C-y,end-C);
+        if(nearY>=bloom||reach(old,farY)>Origin+1)continue;
+        float outer=reach(bloom,nearY)+1,inner=reach(old,farY)-1;
+        auto band=[&](float l,float r){
+          if(l<=465&&r>=0)emit({int16_t(fmaxf(0,l)),int16_t(y),int16_t(fminf(465,ceilf(r))),int16_t(end)});
+        };
+        if(inner<12)band(Origin-outer,Origin+outer);
+        else {band(Origin-outer,Origin-inner);band(Origin+inner,Origin+outer);}
+      }
     }
+    if(rows<oldRows)emit({0,int16_t(rows),465,int16_t(oldRows-1)});
     return true;
   }
   void reset(const EyeConfig &config=EyeConfig{},unsigned path=0,bool welcome=false) {
     first=welcome;sky=false;
     variant=path%4;
     loading=released=waiting=false;simulated=flightMs=delayMs=0;
-    whiteRows=0;
+    whiteRows=0;bloom=0;
     moving=bounce(0,variant);
     cfg=config; previous={0,0,-1,-1}; last=-1;
     titleAlpha=0; titleScale=1;
@@ -438,7 +463,7 @@ public:
       }
       uint16_t color=blend(0x7CFF,LightBlue,appear);
       if(loading){
-        // Keep the entire flight white. Recover the iris seed during capture.
+        // Keep the flight dark on white. Recover the iris seed during capture.
         color=blend(LightBlue,0x0845,smooth((Split-ms)/420));
         parts[4].color=0x0845;
       }
@@ -467,12 +492,16 @@ public:
     return true;
   }
   void renderRow(int y,int x0,int x1,uint16_t *out,int step) const {
-    bool light=y<whiteRows;
+    bool light=y<whiteRows&&bloom>=Full;
     for(int x=x0;x<=x1;++x)out[(x-x0)*step]=light?0xffff:0;
+    if(y<whiteRows&&bloom>0&&bloom<Full){
+      float half=reach(bloom,y-C);
+      if(half>0)paintSpan(Origin-half,Origin+half,0xffff,x0,x1,out,step,-1,466);
+    }
     paintTitle(y,x0,x1,out,step);
     if(!sky)for(auto &s:parts){
       if(!s.on)continue;
-      if(loading&&!light&&s.color==0x0845){
+      if(loading&&bloom==0&&s.color==0x0845){
         Shape bright=s;bright.color=0xffff;
         paint(bright,y,x0,x1,out,step,0,465);
       }else paint(s,y,x0,x1,out,step,0,465);

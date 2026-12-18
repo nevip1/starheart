@@ -934,8 +934,8 @@ void paintMenu() {
   textAt(243,288,"DONE",buttonFocus&&item==10?0:Ink,3);
   if(buttonFocus&&item!=10)rect(0,rowTop[item]+6,4,rowHeight[item]-12,0xFFFF);
 }
-bool loadingFrame(uint32_t elapsed,bool ready,Rect &area,Rect &strip){
-  return booting&&intro.loadingFrame(elapsed,ready,area,&strip);
+bool loadingFrame(uint32_t elapsed,bool ready,Rect &area,void (*send)(const Rect&)){
+  return booting&&intro.loadingFrame(elapsed,ready,area,send);
 }
 bool beginBoot(unsigned variant,bool welcome) {
   booting=true;
