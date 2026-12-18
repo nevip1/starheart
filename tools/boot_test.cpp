@@ -57,7 +57,13 @@ int main() {
       assert(pending.loadingFrame(ms,false,r));
       if(ms<11000)continue;
       pending.renderRow(233,0,465,line,1);
-      assert(line[232]==0xffff||line[233]==0xffff||line[50]==0xffff);
+      assert(line[232]==0);
+      bool white=false;
+      for(int y=r.y0;y<=r.y1&&!white;++y){
+        pending.renderRow(y,r.x0,r.x1,line,1);
+        for(int x=0;x<=r.x1-r.x0;++x)if(line[x]==0xffff)white=true;
+      }
+      assert(white);
       if(lastX>=0&&r.x0!=lastX)moved=true;
       lastX=r.x0;
     }

@@ -119,7 +119,7 @@ class BootIntro {
     if(titleAlpha<=0)return;
     Rect box=titleBounds();
     if(y<box.y0||y>box.y1||x1<box.x0||x0>box.x1)return;
-    const unsigned white=blend(0,0xF7DF,titleAlpha), blue=blend(0,0x7CFF,titleAlpha);
+    const unsigned white=blend(0,0xF7DF,titleAlpha), blue=loading?white:blend(0,0x7CFF,titleAlpha);
     auto line=[&](float ax,float ay,float bx,float by,float width,uint16_t col) {
       stroke(tx(ax,titleScale),ty(ay,titleScale),tx(bx,titleScale),ty(by,titleScale),
              width*titleScale,col,y,x0,x1,out,step);
@@ -314,7 +314,6 @@ private:
   Ball moving;
   uint32_t simulated=0,flightMs=0,delayMs=0;
   bool loading=false,released=false;
-  Shape wash;
 public:
   bool loadingFrame(uint32_t elapsed,bool ready,Rect &dirty) {
     loading=true;
@@ -332,7 +331,7 @@ public:
     first=welcome;sky=false;
     variant=path%4;
     loading=released=false;simulated=flightMs=delayMs=0;
-    moving=bounce(0,variant);wash=Shape{};
+    moving=bounce(0,variant);
     cfg=config; previous={0,0,-1,-1}; last=-1;
     titleAlpha=0; titleScale=1;
     for(auto &s:parts)s=Shape{};
@@ -361,10 +360,22 @@ public:
     wiggle=expression*sinf(6.283185f*(ms-1100)/680);
     pop*=1+.045f*wiggle;
     merge=smooth((ms-710-LogoExtra)/240);
+    if(loading){
+      merge=smooth((ms-LogoExtra-590)/240);
+      titleAlpha=smooth(ms/240)*(1-smooth((ms-LogoExtra-640)/300));
+    }
     for(auto &s:parts)s=Shape{};
-    if(elapsed>=850+LogoExtra && elapsed<Split) {
+    if(elapsed>=(loading?790:850)+LogoExtra && elapsed<Split) {
       float appear=smooth((ms-850-LogoExtra)/130);
       float x=81,y=0,angle=0,rx=14,ry=14;
+      if(loading && elapsed<Launch){
+        // Wind up from the merged colon and match launch velocity at lift-off.
+        float t=(ms-LogoExtra-790)/190;
+        float pull=.190f*t*t*(1-t);
+        x-=moving.vx*pull;
+        y-=moving.vy*pull;
+        appear=smooth(t/.65f);
+      }
       if(elapsed>=Launch) {
         unsigned time=(elapsed<Catch?elapsed:Catch)-Launch;
         Ball b;
@@ -388,13 +399,20 @@ public:
         }
         if(elapsed>=Catch) {
           float t=(ms-Catch)/(Split-Catch),u=1-t;
-          float ax=x+b.vx*.12f,ay=y+b.vy*.12f;
+          float tangent=loading?.14f:.12f;
+          float ax=x+b.vx*tangent,ay=y+b.vy*tangent;
           float k=fminf(1,210/fmaxf(1,sqrtf(ax*ax+ay*ay)));
           x=u*u*(u*x+3*t*ax*k);y=u*u*(u*y+3*t*ay*k);
           rx+=(14-rx)*smooth(t);ry+=(14-ry)*smooth(t);
         }
       }
-      parts[0]=ellipse(C+x,C+y,rx*appear,ry*appear,angle,blend(0x7CFF,LightBlue,appear));
+      uint16_t color=blend(0x7CFF,LightBlue,appear);
+      if(loading){
+        // Keep the entire flight white. Recover the iris seed during capture.
+        color=blend(LightBlue,0xffff,smooth((Split-ms)/420));
+        parts[4].color=0xffff;
+      }
+      parts[0]=ellipse(C+x,C+y,rx*appear,ry*appear,angle,color);
     } else if(first&&elapsed>=Split){
       meeting(ms-Split);
     } else if(elapsed>=Split) {
@@ -416,22 +434,10 @@ public:
     if(first&&elapsed>=Split)for(auto &s:stars)now=join(now,bounds(s));
     for(auto &s:parts)now=join(now,bounds(s));
     dirty=join(previous,now);previous=now;
-    if(loading){
-      // A white wave follows the launch, then closes around the returning dot.
-      float k=smooth((ms-Launch)/380)*smooth((Split-ms)/420);
-      float radius=330*k;
-      if(radius!=wash.rx){
-        dirty=join(dirty,bounds(wash));
-        wash=ellipse(C+81*(1-k)*(ms<Catch),C,radius,radius,0,0xffff);
-        dirty=join(dirty,bounds(wash));
-      }
-      if(parts[0].on&&elapsed<Split)parts[0].color=blend(parts[0].color,0x1196,k);
-    }
     return true;
   }
   void renderRow(int y,int x0,int x1,uint16_t *out,int step) const {
     for(int x=x0;x<=x1;++x)out[(x-x0)*step]=0;
-    if(wash.on)paint(wash,y,x0,x1,out,step,0,465);
     paintTitle(y,x0,x1,out,step);
     if(!sky)for(auto &s:parts)paint(s,y,x0,x1,out,step,0,465);
     if(first)for(auto &s:stars)if(s.on&&fabsf(y-s.y)<=s.rx+s.ry+1)paint(s,y,x0,x1,out,step,0,465);
