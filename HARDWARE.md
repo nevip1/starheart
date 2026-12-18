@@ -2,7 +2,7 @@
 
 ## DEV
 
-RESET opens a separate confirmation screen. Swipe across the red bar from left to right to erase the local star and restart. This clears settings, calibration, memories, imported clip cache, Wi-Fi credentials, pairing and equipped colors. It preserves firmware, SD files, hardware clock, web account and collection. If offline or unlink fails, remove the old entry in My stars. A new or reset star gets a one-time heart constellation before the usual intro.
+RESET opens a separate confirmation screen. Swipe across the red bar from left to right to erase the local star and restart. This clears settings, calibration, memories, imported clip cache, Wi-Fi credentials, pairing and equipped colors. It preserves firmware, SD files, hardware clock, web account and collection. If offline or unlink fails, remove the old entry in My stars. A new or reset star gets a 20.76 s welcome with a comet, heart constellation and its first encounter with a firefly. Regular boot and standby retain their 6.36 s timing.
 
 
 NO SLEEP keeps the face awake for bench tests until disabled, rebooted or a low cell is detected. Manual lock and standby still work. Enable cell sensing for low battery detection. Power profiles still apply.
