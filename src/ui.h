@@ -28,15 +28,16 @@ bool action(Action a); // true if menu should close
 bool dirty();
 bool gesture(int x,int y,int endX,int endY);
 void paintMenu();
-enum class Request {None,Pocket,Off};
+enum class Request {None,Pocket,Off,Reset};
 Request takeRequest();
+void resetFailed();
 bool dashboard();
 void telemetry(bool ok,bool touch,float x,float y,float z,float rate);
 void favorite(unsigned color);
 bool calibrating();
 bool gravity(bool ok,float x,float y,float z,float dt,float &ux,float &uy,float &hand);
 void calibrationDone(bool saved);
-bool beginBoot(unsigned variant=0);
+bool beginBoot(unsigned variant=0,bool welcome=false);
 bool builtInBoot();
 bool bootFrame(uint32_t elapsed, Rect &area);
 void endBoot();

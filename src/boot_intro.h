@@ -12,6 +12,8 @@ class BootIntro {
     bool on=false;
   };
   Shape parts[5];
+  Shape stars[32];
+  bool first=false,sky=false;
   EyeConfig cfg;
   unsigned variant=0;
   float pop=0, wink=0, merge=0, expression=0, wiggle=0;
@@ -184,11 +186,37 @@ class BootIntro {
       }
     }
   }
+  // A spiral settles into a beating heart, then feeds the two dots of :3.
+  void constellation(float ms) {
+    auto beat=[&](float start){
+      float t=clamp((ms-start)/420.f);
+      return sinf(t*3.141593f)*(1-t);
+    };
+    float pulse=beat(1370)+beat(1920);
+    float gather=smooth((ms-2360)/900);
+    float fade=smooth((ms-2950)/310);
+    titleAlpha=fade;pop=fade;wink=expression=wiggle=merge=0;
+    for(int i=0;i<32;++i){
+      float a=6.2831853f*i/32,sa=sinf(a);
+      float scale=5.1f+1.6f*pulse;
+      float hx=16*sa*sa*sa*scale;
+      float hy=-(13*cosf(a)-5*cosf(2*a)-2*cosf(3*a)-cosf(4*a)+2)*scale;
+      float u=smooth((ms-i*10)/1020);
+      float radius=(1-u)*(138+35*sinf(3*a));
+      float phase=a+3*(1-u);
+      float x=C+(radius*sinf(phase)+u*hx)*(1-gather)+67*gather;
+      float y=C+(radius*cosf(phase)+u*hy)*(1-gather)+(i<16?-11:11)*gather;
+      float r=(2.6f+1.4f*u+2*pulse+.65f*cosf(a*5+ms*.005f))*(1-fade);
+      float light=smooth((ms-i*10)/330);
+      stars[i]=ellipse(x,y,r,r,0,blend(0,blend(0x129F,0xCFFF,.48f+.35f*cosf(a*2-ms*.004f)+pulse),light));
+    }
+  }
 public:
   // Extend only the wordmark. Keep all bounce and eye-morph timings intact.
   static constexpr unsigned LogoExtra=1400;
   static constexpr unsigned Launch=980+LogoExtra, Catch=Launch+2780,
                             Split=Catch+420, Duration=Split+780;
+  static constexpr unsigned Welcome=3260, Extra=Welcome-320;
   static constexpr float Wall=216;
   struct Ball {
     float x=81,y=0,vx=-950,vy=-710,nx=0,ny=0;
@@ -220,7 +248,8 @@ public:
     for(unsigned i=2;i<=ms;i+=2)b.advance();
     return b;
   }
-  void reset(const EyeConfig &config=EyeConfig{},unsigned path=0) {
+  void reset(const EyeConfig &config=EyeConfig{},unsigned path=0,bool welcome=false) {
+    first=welcome;sky=false;
     variant=path%4;
     cfg=config; previous={0,0,-1,-1}; last=-1;
     titleAlpha=0; titleScale=1;
@@ -228,10 +257,19 @@ public:
   }
   bool frame(uint32_t elapsed,Rect &dirty) {
     dirty={0,0,-1,-1};
-    if(elapsed>=Duration)return false;
+    if(elapsed>=Duration+(first?Extra:0))return false;
     int tick=elapsed*60/1000;
     if(tick==last)return true;
     last=tick;
+    sky=first&&elapsed<Welcome;
+    if(sky){
+      constellation(elapsed);
+      Rect now=titleBounds();
+      for(auto &s:stars)now=join(now,bounds(s));
+      dirty=join(previous,now);previous=now;
+      return true;
+    }
+    if(first)elapsed-=Extra;
     float ms=elapsed;
     titleScale=1; titleAlpha=smooth(ms/185)*(1-smooth((ms-800-LogoExtra)/180));
     pop=smooth((ms-130)/190)+.15f*sinf(3.141593f*clamp((ms-280)/210));
@@ -292,6 +330,7 @@ public:
   void renderRow(int y,int x0,int x1,uint16_t *out,int step) const {
     for(int x=x0;x<=x1;++x)out[(x-x0)*step]=0;
     paintTitle(y,x0,x1,out,step);
+    if(sky){for(auto &s:stars)if(fabsf(y-s.y)<=s.ry+1)paint(s,y,x0,x1,out,step,0,465);return;}
     for(auto &s:parts)paint(s,y,x0,x1,out,step,0,465);
   }
 };

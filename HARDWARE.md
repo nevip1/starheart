@@ -1,6 +1,9 @@
-# Starheart build 10 · Kobra S1 case v0.14
+# Starheart build 11 · Kobra S1 case v0.14
 
 ## DEV
+
+RESET opens a separate confirmation screen. Swipe across the red bar from left to right to erase the local star and restart. This clears settings, calibration, memories, imported clip cache, Wi-Fi credentials, pairing and equipped colors. It preserves firmware, SD files, hardware clock, web account and collection. If offline or unlink fails, remove the old entry in My stars. A new or reset star gets a one-time heart constellation before the usual intro.
+
 
 NO SLEEP keeps the face awake for bench tests until disabled, rebooted or a low cell is detected. Manual lock and standby still work. Enable cell sensing for low battery detection. Power profiles still apply.
 

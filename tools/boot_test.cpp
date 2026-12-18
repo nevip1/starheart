@@ -36,6 +36,17 @@ int main() {
     }
   }
   assert(winks==1);
+  BootIntro hello; hello.reset(EyeConfig{},variant,true);
+  std::vector<uint16_t> sky(466*466);
+  for(unsigned ms=0;ms<BootIntro::Welcome+100;ms+=19){
+    assert(hello.frame(ms,r));
+    if(!r.empty())for(int y=r.y0;y<=r.y1;y++)hello.renderRow(y,r.x0,r.x1,sky.data()+466*y+r.x0,1);
+    for(int y=0;y<466;++y)hello.renderRow(y,0,465,full.data()+466*y,1);
+    assert(sky==full);
+  }
+  assert(hello.frame(BootIntro::Duration+BootIntro::Extra-1,r));
+  for(int y=0;y<466;++y)hello.renderRow(y,0,465,full.data()+466*y,1);
+  assert(!hello.frame(BootIntro::Duration+BootIntro::Extra,r));
   BootIntro title;title.reset(EyeConfig{},variant);
   assert(title.frame(1400,r));
   uint16_t row[466];title.renderRow(233,0,465,row,1);

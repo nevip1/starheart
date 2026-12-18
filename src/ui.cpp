@@ -39,7 +39,7 @@ static bool inMenu=false, redraw=false, sdReady=false;
 static bool booting=false;
 static BootIntro intro;
 static unsigned item=0;
-enum class View {Home,Dev,Hardware,Detail,Live,Lock,Power,Cloud,Update,Standby};
+enum class View {Home,Dev,Reset,Erasing,ResetFailed,Hardware,Detail,Live,Lock,Power,Cloud,Update,Standby};
 static View view=View::Home;
 EnergyOptions energy;
 static EnergyOptions savedEnergy;
@@ -49,7 +49,7 @@ bool worn=false;
 bool noSleep=false; // Session only. Never write a bench test to NVS.
 static bool radarTab=false;
 static int confirmBuild=0;
-void refreshEnergy(){if(inMenu&&(view==View::Dev||view==View::Hardware||view==View::Power||view==View::Home))redraw=true;}
+void refreshEnergy(){if(inMenu&&(view==View::Dev||view==View::Reset||view==View::Hardware||view==View::Power||view==View::Home))redraw=true;}
 static Request request=Request::None;
 static unsigned preferred=5;
 static float axis[3],spin;
@@ -308,6 +308,15 @@ bool gesture(int x,int y,int endX,int endY) {
   int dx=endX-x,dy=endY-y,page=pages[item];
   x-=Offset;y-=Offset;
   buttonFocus=false;redraw=true;
+  if(view==View::Reset){
+    if(y>=258&&abs(dx)<25&&abs(dy)<25)view=View::Dev;
+    auto c=cloud::screen();
+    if(x>=10&&x<=82&&y>=180&&y<=244&&x+dx>=244&&abs(dy)<=40&&
+       !c.busy&&!c.portal&&!c.pairing&&!cell.low){
+      view=View::Erasing;request=Request::Reset;return true;
+    }
+    return false;
+  }
   if(view!=View::Detail){
     if(abs(dx)>28||abs(dy)>28||x<0||x>=320||y<0||y>=320)return false;
     if(view==View::Home){
@@ -322,7 +331,7 @@ bool gesture(int x,int y,int endX,int endY) {
       if(card==3){view=View::Cloud;removing=false;}
       else{const unsigned first[]={0,2,6};view=View::Detail;focus(first[card]);}
     }else if(view==View::Dev){
-      if(y>=258)view=View::Home;
+      if(y>=258){if(x<152)view=View::Home;else if(x>=168)view=View::Reset;}
       else if(x>=18&&x<302){
         if(y>=44&&y<92)view=View::Live;
         if(y>=98&&y<146)view=View::Hardware;
@@ -761,15 +770,32 @@ static void paintUtility(){
   }
   backButton(262,54,"BACK");
 }
+void resetFailed(){view=View::ResetFailed;redraw=true;}
 void paintMenu() {
   clear();redraw=false;
+  if(view==View::ResetFailed){textAt(160,134,"RESET FAILED",accents[7],3);textAt(160,183,"CHECK STORAGE",Ink);backButton(262,54,"BACK");return;}
+  if(view==View::Erasing){
+    textAt(160,134,"RESETTING",Blue,3);
+    textAt(160,183,"KEEP POWER ON",Ink);return;
+  }
+  if(view==View::Reset){
+    textAt(160,28,"RESET STAR",accents[7],3);
+    textAt(160,72,"ERASE MEMORIES",Ink);
+    textAt(160,99,"SETTINGS AND WIFI",Ink);
+    textAt(160,132,"UNLINK THIS STAR",Quiet);
+    textAt(160,157,"KEEP SD AND ACCOUNT",Quiet);
+    auto c=cloud::screen();
+    button(10,180,300,64,cell.low?"LOW CELL":c.busy||c.portal||c.pairing?"CLOSE WIFI TASK":"SWIPE RIGHT TO ERASE",accents[7],false);
+    backButton(262,54,"CANCEL");return;
+  }
   if(view==View::Dev){
     textAt(160,26,"DEV",Blue,3);
     button(18,44,284,48,"LIVE MOTION",Blue,false);
     button(18,98,284,48,"RADAR AND CELL",Green,false);
     button(18,152,284,48,"SD CLIPS",0xFCF4,false);
     button(18,206,284,48,cell.low?"LOW CELL":noSleep?"NO SLEEP ON":"NO SLEEP OFF",cell.low?Quiet:noSleep?Green:Blue,noSleep);
-    backButton(262,54,"BACK");return;
+    button(10,262,142,50,"BACK",Blue,false);
+    button(168,262,142,50,"RESET",accents[7],false);return;
   }
   if(view==View::Hardware){
     char v[40];
@@ -894,9 +920,9 @@ void paintMenu() {
   textAt(243,288,"DONE",buttonFocus&&item==10?0:Ink,3);
   if(buttonFocus&&item!=10)rect(0,rowTop[item]+6,4,rowHeight[item]-12,0xFFFF);
 }
-bool beginBoot(unsigned variant) {
+bool beginBoot(unsigned variant,bool welcome) {
   booting=true;
-  EyeConfig cfg; apply(cfg); intro.reset(cfg,variant);
+  EyeConfig cfg; apply(cfg); intro.reset(cfg,variant,welcome);
   return true;
 }
 bool builtInBoot() { return booting; }
