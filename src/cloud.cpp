@@ -13,7 +13,7 @@
 #include <cJSON.h>
 #include <time.h>
 
-#define STARHEART_BUILD 10
+#define STARHEART_BUILD 11
 #define STRINGIFY_(x) #x
 #define STRINGIFY(x) STRINGIFY_(x)
 namespace cloud {

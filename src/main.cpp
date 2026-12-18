@@ -418,13 +418,50 @@ static void farewell() {
   }
   ui::endBoot();
 }
+// Commit the request before restarting. Only erase after the cloud worker
+// has stopped, with the marker in the namespace cleared last.
+static bool prepareStar(bool &welcome){
+  Preferences local,remote;
+  if(!local.begin("starheart",false))return false;
+  if(local.getBool("wipe",false)){
+    if(!remote.begin("starcloud",false)||!remote.clear())return false;
+    remote.end();
+    if(!local.clear())return false;
+  }
+  // Existing stars retain their ordinary startup after a firmware upgrade.
+  welcome=!local.getBool("greeted",false)&&!local.isKey("bond")&&
+          !local.isKey("settings")&&!local.isKey("upright")&&!local.isKey("energy");
+  if(welcome&&remote.begin("starcloud",true)){
+    welcome=!remote.isKey("login");
+    remote.end();
+  }
+  local.end();
+  return true;
+}
 static void applyMenu(bool exit) {
   ui::apply(CFG); eye.configure(CFG);
   disp::setBrightness(CFG.brightness);
   if (exit) {
+    auto request=ui::takeRequest();
+    if(request==ui::Request::Reset){
+      Preferences p;
+      if(!p.begin("starheart",false)||!p.putBool("wipe",true)){
+        Serial.println("Reset not saved");ui::resetFailed();return;
+      }
+      p.end();
+      motor::stop();
+      ui::paintMenu();drawRect({73,73,392,392});
+      // A stale entry can be removed from My stars if we are offline.
+      if(cloud::screen().linked&&WiFi.status()==WL_CONNECTED){
+        cloud::send(cloud::Forget);
+        uint32_t t=millis();
+        while(cloud::screen().linked&&millis()-t<9000)delay(40);
+      }
+      delay(500);
+      ESP.restart();return;
+    }
     if(originalColor!=ui::settings.color)eye.memory.count(eye.memory.colors,5,ui::settings.color);
     ui::leave();
-    auto request=ui::takeRequest();
     if(request!=ui::Request::None){
       remember(false,true);
       standbyMode=request==ui::Request::Off;
@@ -847,6 +884,11 @@ void setup() {
 
   if (!disp::begin()) Serial.println("FEHLER: Display startet nicht");
   Serial.printf("Display-Treiber: %s (ID 0x%02X)\n", disp::panelName(), disp::panelId());
+  bool welcome=false;
+  while(!prepareStar(welcome)){
+    Serial.println("Storage unavailable, retrying in 2s");
+    delay(2000);
+  }
   startRadar();
   ui::init();remember(true);eye.restore();eye.pack=ui::imported;
   ui::apply(CFG); eye.configure(CFG);
@@ -874,7 +916,7 @@ void setup() {
   bool spr = eye.buildSprites();
   Serial.printf("Teile vorberechnet: %s (%lu ms)\n", spr ? "ok" : "FEHLER, langsamer Modus", millis() - tSpr);
   bool seamless=false;
-  if (ui::beginBoot(esp_random()%4)) {
+  if (ui::beginBoot(esp_random()%4,welcome)) {
     seamless=ui::builtInBoot();
     uint32_t t=millis(); Rect area;
     uint32_t lastSample=t;
@@ -892,6 +934,10 @@ void setup() {
       delay(1);
     }
     ui::endBoot();
+    if(welcome){
+      Preferences p;
+      if(p.begin("starheart",false)){p.putBool("greeted",true);p.end();}
+    }
   }
   if (!seamless) disp::fill(0);
   else s_prevFull={25,100,440,355};

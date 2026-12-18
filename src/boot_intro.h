@@ -12,6 +12,8 @@ class BootIntro {
     bool on=false;
   };
   Shape parts[5];
+  Shape stars[32];
+  bool first=false,sky=false;
   EyeConfig cfg;
   unsigned variant=0;
   float pop=0, wink=0, merge=0, expression=0, wiggle=0;
@@ -184,11 +186,97 @@ class BootIntro {
       }
     }
   }
+  // The first visitor traces a loop and lands between the eyes.
+  static void firefly(float t,float &x,float &y){
+    float angle=3.141593f*(1.17f+2.18f*smooth((t-2600)/4220));
+    float orbit=1-smooth((t-5800)/1080);
+    x=166*cosf(angle)*orbit;
+    y=153*sinf(angle)*orbit+14*sinf(t*.007f)*orbit;
+  }
+  void meeting(float t){
+    auto bump=[&](float start,float duration){
+      float a=sinf(3.141593f*clamp((t-start)/duration));return a*a;
+    };
+    float split=smooth(t/980), stretch=smooth((t-160)/740);
+    float startle=bump(6300,870),lean=smooth((t-7980)/860)*(1-smooth((t-9340)/1110));
+    float x,y;firefly(t-160,x,y);
+    float track=smooth((t-2770)/520)*(1-smooth((t-6570)/610));
+    float glint=smooth((t-6830)/330)*(1-smooth((t-8260)/550));
+    for(auto &s:stars)s=Shape{};
+    for(int i=0;i<2;++i){
+      float side=i?1:-1;
+      float open=i?smooth((t-1740)/800):smooth((t-900)/680)*(1-.8f*bump(1440,530));
+      open*=1-.94f*bump(2450,345);
+      if(!i)open*=1-.96f*bump(9150,570);
+      float rx=14+(cfg.eyeRadiusX-14)*stretch-10*stretch*(1-open)-6*startle;
+      float ry=14-6*stretch+open*(cfg.eyeRadiusY-8+8*startle-14*lean);
+      float cx=C+side*(cfg.eyeRadiusX+6)*split+10*track*x/166;
+      float cy=C-7*split+13*(1-open)*stretch+8*track*y/166+12*lean-6*startle;
+      float px=cx-side*(.29f*rx+8*lean)+track*x*.112f;
+      float py=cy+open*(.09f*ry+track*y*.14f-8*lean);
+      float pupil=cfg.pupilRadius*(1-.39f*startle+.17f*lean-.12f*track);
+      parts[i]=ellipse(cx,cy,rx,ry,side*open*open*(.3f+.08f*lean),blend(LightBlue,cfg.colIris,stretch));
+      parts[2+i]=ellipse(px,py,pupil*smooth(open/.96f),pupil*open,0,cfg.colWhite);
+      // Tiny twin hearts in the pupils catch the light of the burst.
+      for(int j=0;j<2;++j){
+        float dir=j?1:-1;
+        stars[26+2*i+j]=ellipse(px+dir*6*glint,py-5,8*glint,14*glint,dir*.68f,0x9EFF);
+      }
+    }
+    for(int k=0;k<12;++k){
+      float u=t-k*23, fx,fy;firefly(u,fx,fy);
+      float r=(1-k/12.f)*smooth((u-2500)/480)*(1-smooth((u-6520)/350));
+      stars[11-k]=ellipse(C+fx,C+fy,9*r,9*r,0,blend(0x115E,0xFFFF,r));
+    }
+    float blast=smooth((t-6740)/1080),spark=bump(6650,1130);
+    for(int k=0;k<14;++k){
+      float a=k*6.2831853f/14+.3f*blast;
+      float d=(k%2?174:135)*blast;
+      stars[12+k]=ellipse(C+cosf(a)*d,C+sinf(a)*d,12*spark,2.4f*spark,a,k%2?0x8EFF:0xFFFF);
+    }
+  }
+  // An icy comet enters over the rim and spins into the constellation.
+  void comet(float t){
+    for(int i=0;i<32;++i){
+      float u=clamp((t-12*i)/1320);
+      float a=-2.5f+6.2831853f*u;
+      float d=244*(1-smooth(u));
+      float size=(1-i/32.f)*(1-.72f*smooth((t-1170)/470));
+      stars[31-i]=ellipse(C+d*cosf(a),C+d*sinf(a),11*size,9*size,a,blend(0x103B,0xEFFF,size));
+    }
+  }
+  // A spiral settles into a beating heart, then feeds the two dots of :3.
+  void constellation(float ms) {
+    auto beat=[&](float start){
+      float t=clamp((ms-start)/420.f);
+      return sinf(t*3.141593f)*(1-t);
+    };
+    float pulse=beat(1370)+beat(1920);
+    float gather=smooth((ms-2360)/900);
+    float fade=smooth((ms-2950)/310);
+    titleAlpha=fade;pop=fade;wink=expression=wiggle=merge=0;
+    for(int i=0;i<32;++i){
+      float a=6.2831853f*i/32,sa=sinf(a);
+      float scale=5.1f+1.6f*pulse;
+      float hx=16*sa*sa*sa*scale;
+      float hy=-(13*cosf(a)-5*cosf(2*a)-2*cosf(3*a)-cosf(4*a)+2)*scale;
+      float u=smooth((ms-i*10)/1020);
+      float radius=smooth(ms/620)*(1-u)*(138+35*sinf(3*a));
+      float phase=a+3*(1-u);
+      float x=C+(radius*sinf(phase)+u*hx)*(1-gather)+67*gather;
+      float y=C+(radius*cosf(phase)+u*hy)*(1-gather)+(i<16?-11:11)*gather;
+      float r=(2.6f+1.4f*u+2*pulse+.65f*cosf(a*5+ms*.005f))*(1-fade);
+      float light=smooth((ms+230-i*7)/330);
+      stars[i]=ellipse(x,y,r,r,0,blend(0,blend(0x129F,0xCFFF,.48f+.35f*cosf(a*2-ms*.004f)+pulse),light));
+    }
+  }
 public:
   // Extend only the wordmark. Keep all bounce and eye-morph timings intact.
   static constexpr unsigned LogoExtra=1400;
   static constexpr unsigned Launch=980+LogoExtra, Catch=Launch+2780,
                             Split=Catch+420, Duration=Split+780;
+  static constexpr unsigned Comet=1640, Welcome=Comet+3260, Extra=Welcome-320;
+  static constexpr unsigned Meeting=10600, FirstDuration=Extra+Split+Meeting;
   static constexpr float Wall=216;
   struct Ball {
     float x=81,y=0,vx=-950,vy=-710,nx=0,ny=0;
@@ -220,7 +308,8 @@ public:
     for(unsigned i=2;i<=ms;i+=2)b.advance();
     return b;
   }
-  void reset(const EyeConfig &config=EyeConfig{},unsigned path=0) {
+  void reset(const EyeConfig &config=EyeConfig{},unsigned path=0,bool welcome=false) {
+    first=welcome;sky=false;
     variant=path%4;
     cfg=config; previous={0,0,-1,-1}; last=-1;
     titleAlpha=0; titleScale=1;
@@ -228,10 +317,19 @@ public:
   }
   bool frame(uint32_t elapsed,Rect &dirty) {
     dirty={0,0,-1,-1};
-    if(elapsed>=Duration)return false;
+    if(elapsed>=(first?FirstDuration:Duration))return false;
     int tick=elapsed*60/1000;
     if(tick==last)return true;
     last=tick;
+    sky=first&&elapsed<Welcome;
+    if(sky){
+      if(elapsed<Comet)comet(elapsed);else constellation(elapsed-Comet);
+      Rect now=titleBounds();
+      for(auto &s:stars)now=join(now,bounds(s));
+      dirty=join(previous,now);previous=now;
+      return true;
+    }
+    if(first){elapsed-=Extra;if(elapsed<Split)for(auto &s:stars)s=Shape{};}
     float ms=elapsed;
     titleScale=1; titleAlpha=smooth(ms/185)*(1-smooth((ms-800-LogoExtra)/180));
     pop=smooth((ms-130)/190)+.15f*sinf(3.141593f*clamp((ms-280)/210));
@@ -269,6 +367,8 @@ public:
         }
       }
       parts[0]=ellipse(C+x,C+y,rx*appear,ry*appear,angle,blend(0x7CFF,LightBlue,appear));
+    } else if(first&&elapsed>=Split){
+      meeting(ms-Split);
     } else if(elapsed>=Split) {
       float t=(ms-Split)/(Duration-Split);
       float spread=smooth(t/.79f),grow=smooth((t-.05f)/.92f);
@@ -285,6 +385,7 @@ public:
       }
     }
     Rect now=titleBounds();
+    if(first&&elapsed>=Split)for(auto &s:stars)now=join(now,bounds(s));
     for(auto &s:parts)now=join(now,bounds(s));
     dirty=join(previous,now);previous=now;
     return true;
@@ -292,6 +393,7 @@ public:
   void renderRow(int y,int x0,int x1,uint16_t *out,int step) const {
     for(int x=x0;x<=x1;++x)out[(x-x0)*step]=0;
     paintTitle(y,x0,x1,out,step);
-    for(auto &s:parts)paint(s,y,x0,x1,out,step,0,465);
+    if(!sky)for(auto &s:parts)paint(s,y,x0,x1,out,step,0,465);
+    if(first)for(auto &s:stars)if(s.on&&fabsf(y-s.y)<=s.rx+s.ry+1)paint(s,y,x0,x1,out,step,0,465);
   }
 };

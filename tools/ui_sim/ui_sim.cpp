@@ -66,7 +66,14 @@ int main(int argc,char** argv){
   fresh();tap(40,230);paint("dev");tap(160,80);assert(ui::dashboard());paint("live");
   tap(160,290);tap(160,175);paint("clips");swipeLeft();tap(70,290);
   tap(160,120);paint("hardware");tap(160,226);assert(ui::energy.cell);
-  tap(160,290);tap(160,290);tap(160,230);paint("lock");
+  tap(160,290);tap(230,290);paint("reset");
+  tap(160,210);assert(ui::takeRequest()==ui::Request::None);
+  auto erase=[](){return ui::gesture(103,283,360,283);};
+  cloud::scr.busy=true;assert(!erase());cloud::scr.busy=false;
+  ui::cell.low=true;assert(!erase());ui::cell.low=false;
+  tap(160,290);assert(!erase());tap(230,290);
+  assert(erase());assert(ui::takeRequest()==ui::Request::Reset);
+  fresh();tap(160,230);paint("lock");
   tap(235,210);paint("standby");assert(ui::takeRequest()==ui::Request::None);
   tap(155,215);assert(ui::takeRequest()==ui::Request::Off);
   fresh();tap(200,230);tap(80,210);assert(ui::takeRequest()==ui::Request::Pocket);
