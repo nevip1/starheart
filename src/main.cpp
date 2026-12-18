@@ -755,6 +755,7 @@ static void handleImu(float dt) {
 
 static bool testing = false;
 static uint32_t testStart, testFrames, testSlow;
+static int fakeBattery=-2;   // serial test: -2 = use the real cell reading
 static void handleSerial() {
   static char last = 0;
   while (Serial.available()) {
@@ -795,8 +796,9 @@ static void handleSerial() {
     else if (c == 'u') eye.respond(Cue::Flip);
     else if (c == 'l') eye.respond(Cue::Lift);
     else if (c == 'c') {eye.power(true,false);reverseBolt=false;boltStart=millis();}
-    else if (c == 'v') eye.power(false,true);
-    else if (c == 'x') eye.power(false,false);
+    else if (c == 'v') {fakeBattery=10;eye.power(false,true);}
+    else if (c == 'h') fakeBattery=25;
+    else if (c == 'x') {fakeBattery=-2;eye.power(false,false);}
     else if (c == 's') eye.shake();
     else if (c == 'y') {
       // Messung: nur dieser Kern zeichnet den Augenbereich, ohne Senden. Zeigt, ob das
@@ -978,6 +980,10 @@ static void senseHardware(uint32_t now){
 
   pollHost(now);
   bool power=onCable();
+  {
+    int level=fakeBattery!=-2?fakeBattery:(o.cell&&c.mv&&c.percent>=0?c.percent:-1);
+    eye.battery(power?-1:level);
+  }
   if(!power&&(!o.cell||!c.mv)&&!wasCharging){
     wasLow=wasCharging=false;
     eye.personality.charging=eye.personality.low=false;

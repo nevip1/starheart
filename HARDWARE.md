@@ -39,4 +39,4 @@ AUTO and ECO save power only below 35% on battery with CELL enabled. Both cap fr
 
 Open UPDATE to check, tap INSTALL then CONFIRM with stable power. Background sync still fetches version metadata and store items. Only the displayed and approved build can install. Avoid disconnecting during flashing.
 
-Serial monitor at 115200: i prints telemetry, c previews a charge, v simulates low battery, x clears the simulation.
+Serial monitor at 115200: i prints telemetry, c previews a charge, h simulates 25 % (he starts asking for the charger), v simulates low battery, x clears the simulation.

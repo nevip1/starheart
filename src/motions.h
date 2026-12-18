@@ -2,7 +2,7 @@
 #include <stdint.h>
 
 // Kleine Bewegungsabläufe statt Videobildern. Die ersten sechs laufen auch im Leerlauf; Stargaze bis Lighthouse sind lange Leerlauf-Szenen (10-30 s).
-enum class Motion : uint8_t { Wonder, Track, Shy, Roll, Nod, Peek, Excited, Nuzzle, Sad, Anxious, Shiver, Startle, Purr, Melt, ChinLift, Nestle, Tickle, Soothe, Boop, Inspect, SideEye, Glare, Sulky, Dodge, Skip, Rattle, Unsure, Float, Dangle, Invert, HangPeek, Lift, Hello, Land, Settle, Firefly, Drift, Listen, Recall, Doze, Horizon, Sneak, Breathe, Spark, Recharge, Spent, Yoohoo, Hiccup, Sneeze, Snow, Ghost, Fireworks, Valentine, Orbit, Hide, Daydream, Surprise, Stretch, Knock, Thinking, Suspicious, MeltAway, Peekaboo, Midnight, Stargaze, Wanderlust, DeepThought, SleepyBlinks, Patrol, Metronome, WatchBird, Hum, LazyRoll, Fidget, Dreamy, SpiderWatch, Zen, Lighthouse, PowerRush, ChargeSip, CableTug, ReleaseHop, Notice, Sigh, LookForYou, Squint, Flinch, Huff, HeadShake, Pout, Hmph, Ignore, MakeUp, Stare, Recoil, Tsk, Grumble, LookAway, HmphNose, HmphShake, IgnoreCasual, IgnoreSlump, MakeUpShy, MakeUpSigh, CoolOff, Count };
+enum class Motion : uint8_t { Wonder, Track, Shy, Roll, Nod, Peek, Excited, Nuzzle, Sad, Anxious, Shiver, Startle, Purr, Melt, ChinLift, Nestle, Tickle, Soothe, Boop, Inspect, SideEye, Glare, Sulky, Dodge, Skip, Rattle, Unsure, Float, Dangle, Invert, HangPeek, Lift, Hello, Land, Settle, Firefly, Drift, Listen, Recall, Doze, Horizon, Sneak, Breathe, Spark, Recharge, Spent, Yoohoo, Hiccup, Sneeze, Snow, Ghost, Fireworks, Valentine, Orbit, Hide, Daydream, Surprise, Stretch, Knock, Thinking, Suspicious, MeltAway, Peekaboo, Midnight, Stargaze, Wanderlust, DeepThought, SleepyBlinks, Patrol, Metronome, WatchBird, Hum, LazyRoll, Fidget, Dreamy, SpiderWatch, Zen, Lighthouse, PowerRush, ChargeSip, CableTug, ReleaseHop, Notice, Sigh, LookForYou, Squint, Flinch, Huff, HeadShake, Pout, Hmph, Ignore, MakeUp, Stare, Recoil, Tsk, Grumble, LookAway, HmphNose, HmphShake, IgnoreCasual, IgnoreSlump, MakeUpShy, MakeUpSigh, CoolOff, Plead, Yawn, LookForCable, Wilt, Relief, Slurp, Count };
 struct Pose { float x=0, y=0, scale=1, upper=0, lower=0; };
 namespace animation {
   struct Key { uint16_t ms; int8_t x, y; uint8_t scale, upper, lower; };
@@ -208,6 +208,14 @@ inline const animation::Clip *motionClip(Motion id) {
   static const Key MakeUpShy[] = {{0,0,0,100,0,0},{500,0,60,96,30,20},{1600,0,55,98,26,20},{2300,0,10,104,10,20},{2900,0,-15,114,0,32},{3500,0,-18,112,0,34},{4100,0,0,100,0,0}};
   static const Key MakeUpSigh[] = {{0,0,0,100,0,0},{400,-80,10,94,30,4},{1200,0,-20,118,0,0},{2000,0,30,94,36,10},{2700,-30,-10,108,0,28},{3300,30,-10,108,0,28},{3900,0,-12,110,0,30},{4500,0,0,100,0,0}};
   static const Key CoolOff[] = {{0,0,0,100,0,0},{600,-50,10,98,30,4},{1400,-10,0,100,14,0},{1700,0,-20,106,0,10},{1850,0,-5,100,0,4},{2000,0,-20,106,0,10},{2600,0,0,100,0,0}};
+  // Battery getting low: puppy eyes, a yawn, looking down toward the plug;
+  // drooping when very low. Plugged in after asking: a relieved "ahh", eager sips.
+  static const Key Plead[] = {{0,0,0,100,0,0},{500,0,-45,118,0,6},{1500,-15,-48,120,4,8},{2300,15,-48,120,4,8},{3100,-12,-46,120,6,8},{3800,0,-40,116,14,6},{4300,0,-40,116,8,6},{5000,0,0,100,0,0}};
+  static const Key Yawn[] = {{0,0,0,100,0,0},{400,0,-30,106,0,0},{900,0,-40,118,0,0},{1400,0,20,112,50,40},{2400,0,22,112,52,42},{2800,0,10,104,30,20},{3200,0,0,98,22,8},{3800,0,0,100,0,0}};
+  static const Key LookForCable[] = {{0,0,0,100,0,0},{400,0,90,96,20,0},{1600,10,92,96,22,0},{1900,0,-25,112,0,8},{2600,0,-25,112,0,8},{2900,0,92,96,22,0},{3700,0,92,96,22,0},{4000,0,-20,110,0,8},{4300,0,-5,104,0,4},{4900,0,0,100,0,0}};
+  static const Key Wilt[] = {{0,0,0,100,0,0},{800,-30,50,104,46,6},{2200,-35,58,106,54,8},{2600,0,-20,112,20,4},{3300,0,-20,112,24,4},{4000,0,50,104,48,6},{5000,0,40,102,40,4},{5600,0,0,100,0,0}};
+  static const Key Relief[] = {{0,0,0,100,0,0},{200,0,-30,116,0,10},{700,0,-35,122,0,20},{1500,0,30,112,40,30},{2600,0,35,114,44,34},{3200,-20,-5,110,10,34},{3800,20,-5,110,10,34},{4400,0,-8,110,8,32},{5000,0,0,100,0,0}};
+  static const Key Slurp[] = {{0,0,0,100,0,0},{150,0,40,104,10,20},{300,0,30,108,8,28},{450,0,40,104,10,20},{600,0,30,108,8,28},{750,0,40,104,10,20},{900,0,30,108,8,28},{1300,0,-30,122,0,30},{2000,0,-25,116,0,34},{2600,0,0,100,0,0}};
   static const Clip clips[] = {
     {Wonder, sizeof(Wonder) / sizeof(Key)},
     {Track, sizeof(Track) / sizeof(Key)},
@@ -314,6 +322,12 @@ inline const animation::Clip *motionClip(Motion id) {
     {MakeUpShy,sizeof(MakeUpShy)/sizeof(Key)},
     {MakeUpSigh,sizeof(MakeUpSigh)/sizeof(Key)},
     {CoolOff,sizeof(CoolOff)/sizeof(Key)},
+    {Plead,sizeof(Plead)/sizeof(Key)},
+    {Yawn,sizeof(Yawn)/sizeof(Key)},
+    {LookForCable,sizeof(LookForCable)/sizeof(Key)},
+    {Wilt,sizeof(Wilt)/sizeof(Key)},
+    {Relief,sizeof(Relief)/sizeof(Key)},
+    {Slurp,sizeof(Slurp)/sizeof(Key)},
 
   };
   static_assert(sizeof(clips)/sizeof(Clip)==(unsigned)Motion::Count,"Missing clip");

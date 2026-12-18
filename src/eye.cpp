@@ -253,8 +253,24 @@ void Eye::power(bool charging,bool low) {
   bool connected=charging&&!personality.charging;
   bool drained=low&&!charging&&(!personality.low||personality.charging);
   personality.charging=charging;personality.low=low;
-  if(connected){memory.experience=4;respond(Cue::Charge);}
+  if(connected&&(pleaded_||hunger_>=0)&&st_!=Mood::SLEEP){
+    // He asked for it: a relieved "ahh" or eager little sips.
+    memory.experience=4;pleaded_=false;hunger_=-1;
+    static const Motion relief[]={Motion::Relief,Motion::Slurp};
+    react(pickAnnoyed(relief,2));buzz_=true;protect_=1.2f;
+  }
+  else if(connected){memory.experience=4;pleaded_=false;hunger_=-1;respond(Cue::Charge);}
   else if(drained)respond(Cue::Low);
+}
+void Eye::battery(int percent){
+  // Below 30 % on battery he starts asking for the charger.
+  if(percent>=0&&percent<=30&&!personality.charging){
+    if(hunger_<0)nextPlead_=6+4*rnd();
+    hunger_=percent;
+  }else{
+    hunger_=-1;
+    if(percent>35)pleaded_=false;
+  }
 }
 void Eye::respond(Cue cue) {
   if(cue==Cue::Count)return;
@@ -479,6 +495,16 @@ void Eye::update(float dt) {
     if(notice_>0&&notice_<7.2f&&st_==Mood::AWAKE&&petLevel_<.05f&&!tiltOn_&&
        (motion_==Motion::Count||idlePlay_)){notice_=0;react(Motion::Notice);}
   }
+  if(hunger_>=0&&!personality.charging&&st_==Mood::AWAKE&&sulkT_<=0){
+    if((nextPlead_-=dt)<=0&&motion_==Motion::Count&&!tiltOn_&&petLevel_<.05f){
+      static const Motion ask[]={Motion::Plead,Motion::Yawn,Motion::LookForCable};
+      static const Motion weak[]={Motion::Wilt,Motion::Plead,Motion::Yawn,Motion::LookForCable};
+      react(hunger_<=15?pickAnnoyed(weak,4):pickAnnoyed(ask,3));
+      pleaded_=true;
+      // More often the emptier he gets: about every 2.5 min at 30 %, 45 s near empty.
+      nextPlead_=40+95*clamp01((hunger_-10)/20.f)+20*rnd();
+    }
+  }
   if (st_ == Mood::AWAKE && !tiltOn_ && motion_ == Motion::Count && (nextAct_ -= dt) <= 0) {
     custom_=false;
     Motion holiday=clock.holiday();
@@ -604,7 +630,8 @@ void Eye::update(float dt) {
       case Motion::Squint: case Motion::Huff: case Motion::Hmph: case Motion::Ignore: case Motion::Pout:
       case Motion::Stare: case Motion::Tsk: case Motion::Grumble: case Motion::HmphNose: case Motion::HmphShake:
       case Motion::IgnoreSlump: want-=.13f;break;
-      case Motion::MakeUp: case Motion::MakeUpShy: case Motion::MakeUpSigh: want+=.06f;break;
+      case Motion::MakeUp: case Motion::MakeUpShy: case Motion::MakeUpSigh: case Motion::Relief: want+=.06f;break;
+      case Motion::Plead: case Motion::LookForCable: want+=.16f;break;   // puppy eyes
       case Motion::Wonder: case Motion::Stargaze: case Motion::Excited: case Motion::Surprise:
       case Motion::Hello: case Motion::Firefly: case Motion::Spark: want+=.1f;break;
       default:break;

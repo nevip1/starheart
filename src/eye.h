@@ -42,6 +42,7 @@ public:
   void playPack(){if(pack.count){react(Motion::Track);custom_=true;mirror_=1;tempo_=1;}}
   void respond(Cue cue);
   void power(bool charging,bool low);
+  void battery(int percent);    // -1 = unknown or on the cable
   void stroke(float pixels);
   void finishPet();
   float comfort() const { return petLevel_; }
@@ -132,6 +133,10 @@ private:
   void makeUp();
   void sulk();
   unsigned fumeStyle_=0;
+  // Battery: asks for the charger below 30 %.
+  int hunger_=-1;
+  bool pleaded_=false;
+  float nextPlead_=8;
   Motion boredLast_[2]={Motion::Count,Motion::Count};
   void vary();
   float elapsed_ = 0, nextAct_ = 6, scale_ = 1;
