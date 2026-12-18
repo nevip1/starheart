@@ -57,5 +57,5 @@ struct Startup {
   bool ready()const{return touch&&motion&&radar&&battery;}
 
 };
-bool loadingFrame(uint32_t elapsed,bool ready,Rect &area);
+bool loadingFrame(uint32_t elapsed,bool ready,Rect &area,Rect &strip);
 }

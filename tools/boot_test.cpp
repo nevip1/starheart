@@ -48,7 +48,18 @@ int main() {
   for(int y=0;y<466;++y)hello.renderRow(y,0,465,full.data()+466*y,1);
   assert(!hello.frame(BootIntro::FirstDuration,r));
   BootIntro normal;normal.reset(EyeConfig{},variant);
-  for(unsigned ms=0;ms<10000;ms+=17)assert(normal.loadingFrame(ms,true,r));
+  for(unsigned f=0;f<600;++f){
+    unsigned ms=f*1000/60;
+    Rect strip;
+    assert(normal.loadingFrame(ms,true,r,&strip));
+    if(ms>2600&&ms<8100)assert(!r.empty());
+    if(!strip.empty())assert(strip.y1-strip.y0<32);
+    if(ms==1400){
+      uint16_t pixel;
+      normal.renderRow(100,233,233,&pixel,1);
+      assert(pixel==0);
+    }
+  }
   assert(normal.loadingFrame(9999,true,r));
   assert(!normal.loadingFrame(10000,true,r));
   // Simulate delayed hardware for both timelines, including the gift intro.
@@ -61,7 +72,7 @@ int main() {
       assert(pending.loadingFrame(ms,false,r));
       if(ms<11000)continue;
       pending.renderRow(233,0,465,line,1);
-      assert(line[0]==0xffff);
+      assert(line[0]==0xffff||line[465]==0xffff);
       bool ink=false;
       for(int y=r.y0;y<=r.y1&&!ink;++y){
         pending.renderRow(y,r.x0,r.x1,line,1);

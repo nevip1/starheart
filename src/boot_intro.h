@@ -11,8 +11,9 @@ class BootIntro {
     uint16_t color=0;
     bool on=false;
   };
-  Shape parts[5], irisMask;
-  uint16_t paper=0;
+  Shape parts[5];
+  int whiteRows=0;
+
   uint32_t clockMs=0;
   Shape stars[32];
   bool first=false,sky=false;
@@ -121,7 +122,7 @@ class BootIntro {
     if(titleAlpha<=0)return;
     Rect box=titleBounds();
     if(y<box.y0||y>box.y1||x1<box.x0||x0>box.x1)return;
-    const unsigned white=blend(paper,paper?0x0845:0xF7DF,titleAlpha), blue=loading?white:blend(0,0x7CFF,titleAlpha);
+    const unsigned white=blend(0,0xF7DF,titleAlpha), blue=loading?white:blend(0,0x7CFF,titleAlpha);
     auto line=[&](float ax,float ay,float bx,float by,float width,uint16_t col) {
       stroke(tx(ax,titleScale),ty(ay,titleScale),tx(bx,titleScale),ty(by,titleScale),
              width*titleScale,col,y,x0,x1,out,step);
@@ -146,12 +147,12 @@ class BootIntro {
       if(k>.02f) {
         float a=expression;
         if(a>.02f) {
-          const uint16_t pink=blend(paper,0xFAD4,a);
+          const uint16_t pink=blend(0,0xFAD4,a);
           if(variant==0) {
             // The cat is sideways. Grow a rounded tongue behind the two lobes.
             float tip=213+17*a, tilt=3*wiggle;
             line(213,0,tip,tilt,7*a,pink);
-            line(214,0,tip-3*a,tilt,1.1f*a,blend(paper,0xC08C,a));
+            line(214,0,tip-3*a,tilt,1.1f*a,blend(0,0xC08C,a));
           } else if(variant==1) {
             for(int side=-1;side<=1;side+=2){
               for(int i=-1;i<=1;i++){
@@ -283,9 +284,9 @@ public:
   struct Ball {
     float x=81,y=0,vx=-950,vy=-710,nx=0,ny=0;
     int age=1000,hits=0;
-    void advance() {
+    void advance(int hold=46) {
       age+=2;
-      if(age<46)return; // Hold contact while the ball deforms.
+      if(age<hold)return; // Hold contact while the ball deforms.
       vy+=2.9f;
       x+=vx*.002f; y+=vy*.002f;
       float r2=x*x+y*y;
@@ -317,7 +318,7 @@ private:
   uint32_t simulated=0,flightMs=0,delayMs=0;
   bool loading=false,released=false,waiting=false;
 public:
-  bool loadingFrame(uint32_t elapsed,bool ready,Rect &dirty) {
+  bool loadingFrame(uint32_t elapsed,bool ready,Rect &dirty,Rect *strip=nullptr) {
     loading=true;
     clockMs=elapsed;
     // Stretch capture and opening by 50%, keeping the original farewell.
@@ -335,32 +336,31 @@ public:
       else if(timeline>=Launch)timeline=Launch+(timeline-Launch)*(Catch-Launch)/(gate-Launch);
     }
     flightMs=elapsed<flightStart?0:(released?gate+delayMs:elapsed)-flightStart;
-    const auto oldPaper=paper;
-    const auto oldMask=bounds(irisMask);
+    if(strip)*strip={0,0,-1,-1};
     int prior=last;
     if(!frame(timeline,dirty))return false;
     if(last==prior)return true;
-    paper=0;
-    irisMask=Shape{};
+    // A moving edge only needs one new strip per frame, even at full width.
+    int rows=0;
     if(!sky){
-      unsigned local=timeline-(first?Extra:0);
-      if(local<Split+480){
-        paper=0xffff;
-        if(local>=Split){
-          float radius=345*smooth((local-Split)/480.f);
-          irisMask=ellipse(C,C,radius,radius,0,0);
-        }
-      }
+      float local=timeline-(first?Extra:0);
+      float enter=smooth((float(elapsed)-flightStart+40)/470);
+      float exit=smooth((local-Catch)/420);
+      rows=int(466*enter*(1-exit)+.5f);
     }
-    dirty=join(dirty,join(oldMask,bounds(irisMask)));
-    if(oldPaper!=paper)dirty={0,0,465,465};
+    if(rows!=whiteRows){
+      int lo=rows<whiteRows?rows:whiteRows,hi=rows+whiteRows-lo;
+      Rect band={0,int16_t(lo),465,int16_t(hi-1)};
+      if(strip)*strip=band;else dirty=join(dirty,band);
+      whiteRows=rows;
+    }
     return true;
   }
   void reset(const EyeConfig &config=EyeConfig{},unsigned path=0,bool welcome=false) {
     first=welcome;sky=false;
     variant=path%4;
     loading=released=waiting=false;simulated=flightMs=delayMs=0;
-    paper=0;irisMask=Shape{};
+    whiteRows=0;
     moving=bounce(0,variant);
     cfg=config; previous={0,0,-1,-1}; last=-1;
     titleAlpha=0; titleScale=1;
@@ -369,7 +369,7 @@ public:
   bool frame(uint32_t elapsed,Rect &dirty) {
     dirty={0,0,-1,-1};
     if(elapsed>=(first?FirstDuration:Duration))return false;
-    int tick=int(uint64_t(loading?clockMs:elapsed)*60/1000);
+    int tick=int((uint64_t(loading?clockMs:elapsed)*60+500)/1000);
     if(tick==last)return true;
     last=tick;
     sky=first&&elapsed<Welcome;
@@ -412,7 +412,7 @@ public:
         if(loading){
           // Bound catch-up after a stalled device driver.
           if(flightMs-simulated>500)simulated=flightMs-500;
-          while(flightMs-simulated>=2){moving.advance();simulated+=2;}
+          while(flightMs-simulated>=2){moving.advance(18);simulated+=2;}
           b=moving;
         }else b=bounce(time,variant);
         x=b.x; y=b.y;
@@ -467,10 +467,16 @@ public:
     return true;
   }
   void renderRow(int y,int x0,int x1,uint16_t *out,int step) const {
-    for(int x=x0;x<=x1;++x)out[(x-x0)*step]=paper;
-    if(irisMask.on)paint(irisMask,y,x0,x1,out,step,0,465);
+    bool light=y<whiteRows;
+    for(int x=x0;x<=x1;++x)out[(x-x0)*step]=light?0xffff:0;
     paintTitle(y,x0,x1,out,step);
-    if(!sky)for(auto &s:parts)paint(s,y,x0,x1,out,step,0,465);
+    if(!sky)for(auto &s:parts){
+      if(!s.on)continue;
+      if(loading&&!light&&s.color==0x0845){
+        Shape bright=s;bright.color=0xffff;
+        paint(bright,y,x0,x1,out,step,0,465);
+      }else paint(s,y,x0,x1,out,step,0,465);
+    }
     if(first)for(auto &s:stars)if(s.on&&fabsf(y-s.y)<=s.rx+s.ry+1)paint(s,y,x0,x1,out,step,0,465);
   }
 };
