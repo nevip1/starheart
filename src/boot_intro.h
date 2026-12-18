@@ -319,20 +319,31 @@ public:
 private:
   // Keep the physics clock independent of the logo-to-face timeline.
   // Advancing the ball incrementally costs the same after a minute of waiting.
-  Ball moving;
+  static constexpr unsigned PauseMs=480, TailMs=(Duration-Catch)*3/2;
+  static constexpr unsigned ReverseFlight=Duration-TailMs-Launch-PauseMs;
+  static constexpr unsigned StepMs=100;
+  Ball moving, checkpoints[ReverseFlight/StepMs+1];
   uint32_t simulated=0,flightMs=0,delayMs=0;
   bool reverse=false,loading=false,released=false,waiting=false;
 public:
   bool shutdownFrame(unsigned progress,Rect &dirty,void (*send)(const Rect&)=nullptr){
     if(progress>=Duration)return false;
-    if(!reverse){reverse=true;bloom=Full;}
+    if(!reverse){
+      reverse=true;bloom=Full;
+      // Cache physics states only. Each reverse seek needs at most 49 steps.
+      Ball state=bounce(0,variant);
+      for(unsigned ms=0;ms<=ReverseFlight;ms+=2){
+        if(ms%StepMs==0)checkpoints[ms/StepMs]=state;
+        state.advance(18);
+      }
+    }
     return loadingFrame(Duration-1-progress,true,dirty,send);
   }
   bool loadingFrame(uint32_t elapsed,bool ready,Rect &dirty,void (*send)(const Rect&)=nullptr) {
     loading=true;
     clockMs=elapsed;
     // Stretch capture and opening by 50%, keeping the original farewell.
-    constexpr unsigned tail=(Duration-Catch)*3/2;
+    constexpr unsigned tail=TailMs;
     const unsigned gate=first?Catch+Extra:(reverse?Duration:10000)-tail;
     if(reverse)released=elapsed>=gate;
     if(!released&&elapsed>=gate){
@@ -341,7 +352,7 @@ public:
       released=ready;
     }
     // Give the colon time to open before the dark seed springs free.
-    constexpr unsigned pause=480;
+    constexpr unsigned pause=PauseMs;
     unsigned start=Launch+(first?Extra:0),flightStart=start+pause;
     unsigned timeline=elapsed-delayMs;
     if(timeline>=gate)timeline=start+(Catch-Launch)+(timeline-gate)*(first?3:2)/3;
@@ -349,7 +360,11 @@ public:
     else if(timeline>=start-150)timeline=timeline<flightStart-150?start-150:timeline-pause;
     flightMs=elapsed<flightStart?0:(released?gate+delayMs:elapsed)-flightStart;
     // Reverse playback seeks from the launch state, with no sensor wait.
-    if(reverse&&flightMs<simulated){moving=bounce(0,variant);simulated=0;}
+    if(reverse){
+      unsigned index=flightMs/StepMs;
+      moving=checkpoints[index];
+      simulated=index*StepMs;
+    }
     int prior=last;
     if(!frame(timeline,dirty))return false;
     if(last==prior)return true;
@@ -447,7 +462,7 @@ public:
         Ball b;
         if(loading){
           // Bound catch-up after a stalled device driver.
-          if(flightMs-simulated>500)simulated=flightMs-500;
+          if(!reverse&&flightMs-simulated>500)simulated=flightMs-500;
           while(flightMs-simulated>=2){moving.advance(18);simulated+=2;}
           b=moving;
         }else b=bounce(time,variant);

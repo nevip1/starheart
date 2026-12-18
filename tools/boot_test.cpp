@@ -90,6 +90,18 @@ int main() {
     assert(line[0]==0); // No white backdrop after late hardware readiness.
     assert(!pending.loadingFrame(finish,true,r));
   }
+  // Check motion itself, not just agreement between two render paths.
+  BootIntro reverse; reverse.reset(EyeConfig{},variant);
+  for(unsigned ms=1850;ms<3450;ms+=25){
+    assert(reverse.shutdownFrame(ms,r));
+    unsigned flight=BootIntro::Duration-1-ms-(BootIntro::Launch+480);
+    auto ball=BootIntro::bounce(0,variant);
+    for(unsigned i=2;i<=flight;i+=2)ball.advance(18);
+    if(ball.age<90)continue; // Impact squash shifts the visual center.
+    uint16_t center;
+    reverse.renderRow(int(233+ball.y),int(233+ball.x),int(233+ball.x),&center,1);
+    assert(center==0x0845);
+  }
   BootIntro off; off.reset(EyeConfig{},variant);
   for(unsigned ms=0;ms<BootIntro::Duration;ms+=17){
     assert(off.shutdownFrame(ms,r));

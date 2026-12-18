@@ -16,7 +16,7 @@
 #include <esp_sntp.h>
 #include "star_time.h"
 
-#define STARHEART_BUILD 20
+#define STARHEART_BUILD 21
 #define STRINGIFY_(x) #x
 #define STRINGIFY(x) STRINGIFY_(x)
 namespace cloud {
