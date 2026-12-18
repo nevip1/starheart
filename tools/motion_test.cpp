@@ -1,4 +1,4 @@
-// g++ -std=c++11 -O2 -Isrc -Iinclude tools/motion_test.cpp src/eye.cpp -o /tmp/motions && /tmp/motions
+// g++ -std=c++17 -O2 -Isrc -Iinclude tools/motion_test.cpp src/eye.cpp -o /tmp/motions && /tmp/motions
 #include "eye.h"
 #include "jolts.h"
 #include <cassert>
@@ -6,7 +6,8 @@
 #include <cstring>
 
 int main() {
-  Eye eye(EyeConfig{});
+  EyeConfig quick; quick.sleepAfter_s = 45;   // the old short timer keeps the sleep check fast
+  Eye eye(quick);
   assert(eye.buildSprites());
   for (int i = 0; i < (int)Motion::Count; ++i) {
     eye.react((Motion)i);

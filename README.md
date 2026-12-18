@@ -13,7 +13,7 @@ Funktioniert offline. Für das optionale WLAN und die Kopplung mit einem Konto s
 | aufgeschreckt | schütteln | beide Augen schwingen gemeinsam über das Display und federn zur Mitte zurück, in drei Varianten |
 | schwindelig | Taste `d` | Spirale dreht sich |
 | sauer | nach dem Schwindel | Lid mit Knick, schaut beleidigt weg (antippen versöhnt) |
-| müde | nach 45 s Ruhe | schwere Lider |
+| müde | nach 2 min Ruhe | schwere Lider |
 | schläft | 8 s später | Auge zu, Zs steigen auf, Display gedimmt |
 
 Neigen lässt das Auge in die Richtung schauen, Finger übers Display ziehen auch.

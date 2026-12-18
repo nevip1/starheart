@@ -8,7 +8,7 @@ struct EyeConfig {
   int   irisRadius   = 73; // Spiralradius
   int   pupilRadius  = 49;
   int   gazeRange    = 18;    // max. Blickversatz in px
-  int   sleepAfter_s = 45;
+  int   sleepAfter_s = 120;
   int   brightness   = 217;   // 0..255
   uint16_t colIris   = 0x11D5;  // RGB565 #1038a8
   uint16_t colWhite  = 0x0000;  // Pupillen #000000

@@ -56,7 +56,7 @@ int main(){
   assert(visible[0]<visible[1]*.6f);
   Eye normal(EyeConfig{});normal.hide();normal.poke();normal.hide();normal.poke();assert(normal.personality.irritation>0);
   for(int night=0;night<2;night++){
-    Eye idle(EyeConfig{});idle.clock={2026,12,12,night?23:10,0};bool called=false;
+    EyeConfig quick;quick.sleepAfter_s=45;Eye idle(quick);idle.clock={2026,12,12,night?23:10,0};bool called=false;
     for(int i=0;i<2800;i++){idle.update(.02f);called|=idle.current()==Motion::Yoohoo;}
     assert(called==!night&&idle.mood()==Mood::SLEEP);
   }
