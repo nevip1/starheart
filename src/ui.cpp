@@ -39,7 +39,7 @@ static bool inMenu=false, redraw=false, sdReady=false;
 static bool booting=false;
 static BootIntro intro;
 static unsigned item=0;
-enum class View {Home,Detail,Live,Lock,Power,Cloud,Update,Standby};
+enum class View {Home,Dev,Hardware,Detail,Live,Lock,Power,Cloud,Update,Standby};
 static View view=View::Home;
 EnergyOptions energy;
 static EnergyOptions savedEnergy;
@@ -48,7 +48,7 @@ CellSense cell;
 bool worn=false;
 static bool radarTab=false;
 static int confirmBuild=0;
-void refreshEnergy(){if(inMenu&&(view==View::Power||view==View::Home))redraw=true;}
+void refreshEnergy(){if(inMenu&&(view==View::Hardware||view==View::Power||view==View::Home))redraw=true;}
 static Request request=Request::None;
 static unsigned preferred=5;
 static float axis[3],spin;
@@ -258,12 +258,12 @@ bool dirty() {
   }
   return redraw;
 }
-// Four grouped pages. BOOT/serial can still focus every control in turn.
+// Three everyday pages. SD tools open separately from DEV.
 // Items: 0 color, 1 brightness | 2 sleep timer, 3 rock, 4 face down, 5 clock |
 //        6 shake, 7 petting, 8 directions | 9 SD clips | 10 DONE.
-static const int pages[]={0,0,1,1,1,1,2,2,2,3,3};
-static const int pageStart[]={0,2,6,9};
-static const int Items=11,Pages=4;
+static const int pages[]={0,0,1,1,1,1,2,2,2,3,2};
+static const int pageStart[]={0,2,6};
+static const int Pages=3;
 // Vertical extent of every control, shared by drawing and touch.
 static const int rowTop[]   ={152,208, 52,119,164,209, 52,119,186, 186, 0};
 static const int rowHeight[]={ 56, 44, 62, 40, 40, 40, 62, 62, 58,  58, 0};
@@ -283,7 +283,7 @@ bool action(Action a) {
   if(a==Action::Back)return true;
   if(view!=View::Detail){view=View::Detail;focus(0);buttonFocus=true;return false;}
   buttonFocus=true;
-  if(a==Action::Next) focus((item+1)%Items);
+  if(a==Action::Next) focus(item==8?10:item>=9?0:item+1);
   else switch(item) {
     case 0: cloud::localColor();settings.color=(settings.color+1)%5;break;
     case 1: settings.brightness=(settings.brightness+1)%5;break;
@@ -312,16 +312,26 @@ bool gesture(int x,int y,int endX,int endY) {
     if(view==View::Home){
       if(y>=258)return true;
       if(y>=206){
-        int chip=(x-4)/78;
-        if(chip==1){view=View::Detail;focus(9);}
-        else if(chip==0)view=View::Live;
-        else if(chip==2)view=View::Lock;
-        else if(chip==3)view=View::Power;
+        if(x>=10&&x<106)view=View::Dev;
+        if(x>=112&&x<208)view=View::Lock;
+        if(x>=214&&x<310)view=View::Power;
         return false;
       }
       int card=(y>=104?2:0)+(x>=158?1:0);
       if(card==3){view=View::Cloud;removing=false;}
       else{const unsigned first[]={0,2,6};view=View::Detail;focus(first[card]);}
+    }else if(view==View::Dev){
+      if(y>=258)view=View::Home;
+      else if(x>=18&&x<302){
+        if(y>=54&&y<112)view=View::Live;
+        if(y>=120&&y<178)view=View::Hardware;
+        if(y>=186&&y<244){view=View::Detail;focus(9);}
+      }
+    }else if(view==View::Hardware){
+      if(y>=258)view=View::Dev;
+      else if(y>=204&&y<254&&x>=18&&x<302){energy.cell^=1;cell=CellSense{};}
+    }else if(view==View::Live){
+      if(y>=258)view=View::Dev;
     }else if(view==View::Power){
       if(y>=258)view=View::Home;
       else if(y>=8&&y<=51)radarTab=x>=160;
@@ -331,7 +341,7 @@ bool gesture(int x,int y,int endX,int endY) {
         if(y>=218&&y<257)energy.wear^=1;
       }else{
         if(y>=152&&y<198&&x>=18&&x<302)energy.mode=(x-18)/95;
-        if(y>=204&&y<254){energy.cell^=1;cell=CellSense{};}
+
       }
     }else if(view==View::Update){
       if(displayed.busy)return false;
@@ -398,12 +408,13 @@ bool gesture(int x,int y,int endX,int endY) {
   }
   bool swipe=abs(dx)>=48 && abs(dx)>abs(dy);
   if(swipe || (abs(dx)<25 && abs(dy)<25 && y>=-10 && y<50 && (x<61 || x>=259))) {
+    if(page==3)return false;
     int direction=swipe?(dx<0?1:-1):(x<61?-1:1);
     focus(pageStart[(page+direction+Pages)%Pages]);return false;
   }
   if(abs(dx)>30 || abs(dy)>30)return false;
   if(y>=251&&y<320){
-    if(x>=0&&x<152)view=View::Home;
+    if(x>=0&&x<152)view=page==3?View::Dev:View::Home;
     return x>=166&&x<320;
   }
   if(x<0 || x>=320)return false;
@@ -556,12 +567,12 @@ static void paintHub(){
   }
   // Live status light on the ONLINE card.
   disc(288,124,6,online?Green:displayed.update?0xFEC9:0x4A69);
-  const char *chips[]={"LIVE","CLIPS","LOCK","PWR"};
-  const uint16_t tones[]={0x47F7,0xFCF4,0x95BE,0xFAF0};
-  for(int i=0;i<4;i++){
-    int x=8+i*78;
-    pill(x,208,72,44,mix(0,tones[i],46));
-    textAt(x+36,230,chips[i],tones[i]);
+  const char *chips[]={"DEV","LOCK","PWR"};
+  const uint16_t tones[]={0x47F7,0x95BE,0xFAF0};
+  for(int i=0;i<3;i++){
+    int x=10+i*102;
+    pill(x,208,96,44,mix(0,tones[i],46));
+    textAt(x+48,230,chips[i],tones[i]);
   }
   pill(60,262,200,50,Blue);
   char done[18]="DONE";
@@ -669,28 +680,21 @@ static void energyPage(){
     else strcpy(v,energy.cell?"WAIT":"OFF");
     textAt(204,88,v,Ink,4);
     if(cell.percent>=0){
-      if(cell.minutes>0)snprintf(v,sizeof v,"%d MV  EST %d MIN",cell.mv,cell.minutes);
-      else snprintf(v,sizeof v,"%d MV  %s",cell.mv,cell.charging?"RISING":"ESTIMATE");
+      if(cell.minutes>0)snprintf(v,sizeof v,"EST %d MIN",cell.minutes);
+      else snprintf(v,sizeof v,"%s",cell.charging?"RISING":"ESTIMATE");
     }else strcpy(v,energy.cell?"CHECK VOLTAGE":"USB ONLY");
     textAt(160,125,v,tone);
     const char* modes[]={"AUTO","ECO","FULL"};
     segments(153,42,modes,3,energy.mode,Blue);
-    button(18,205,284,46,energy.cell?"CELL ON":"ENABLE CELL",tone,false);
+    textAt(160,226,energy.cell?"BATTERY MODE":"CELL SETUP IN DEV",Quiet);
   }else{
     card(12,55,296,71,Panel);
-    for(unsigned i=0;i<16;++i){
-      int d=radar.graph[(radar.head+i)%16];
-      int h=min(45,d*45/300);
-      rect(19+i*5,113-h,3,1+h,radar.valid&&d?Blue:Quiet);
-    }
     uint32_t age=millis()-radar.last;
     const char* state=!energy.range?"OFF":worn?"ON THE GO":!radar.valid?"NO SIGNAL":
       age>3000?"WAITING":!radar.nearby?"CLEAR":radar.trend>0?"CLOSER":radar.trend<0?"AWAY":"PRESENT";
-    textAt(203,70,state,radar.nearby?Green:Ink);
-    snprintf(v,sizeof v,"%d CM  %u VIS",radar.cm,radar.visits%10000);
-    textAt(203,91,radar.valid?v:"OT1 GPIO 5",Blue);
-    snprintf(v,sizeof v,"%u PKT  %u S",radar.packets%10000,unsigned(age/1000));
-    textAt(203,112,radar.valid?v:"CHECK RX",Quiet);
+    textAt(160,77,state,radar.nearby?Green:Ink,3);
+    snprintf(v,sizeof v,"%d CM  %u VISITS",radar.cm,radar.visits%10000);
+    textAt(160,106,energy.range&&radar.valid&&age<=3000?v:"RADAR",Blue);
     const char* range[]={"RANGE OFF","RANGE 1 M","RANGE 2 M","RANGE 3 M"};
     const char* filter[]={"RESPONSE FAST","RESPONSE NORMAL","RESPONSE CALM"};
     button(18,133,284,38,range[energy.range],Blue,false);
@@ -757,6 +761,33 @@ static void paintUtility(){
 }
 void paintMenu() {
   clear();redraw=false;
+  if(view==View::Dev){
+    textAt(160,26,"DEV",Blue,3);
+    button(18,54,284,58,"LIVE MOTION",Blue,false);
+    button(18,120,284,58,"RADAR AND CELL",Green,false);
+    button(18,186,284,58,"SD CLIPS",0xFCF4,false);
+    backButton(262,54,"BACK");return;
+  }
+  if(view==View::Hardware){
+    char v[40];
+    textAt(160,23,"HARDWARE",Green,3);
+    card(12,46,296,73,Panel);
+    for(unsigned i=0;i<16;++i){
+      int d=radar.graph[(radar.head+i)%16];
+      int h=min(45,d*45/300);
+      rect(19+i*5,102-h,3,1+h,radar.valid&&d?Blue:Quiet);
+    }
+    snprintf(v,sizeof v,"%u PKT",unsigned(radar.packets));
+    textAt(201,68,radar.valid?v:"OT1 GPIO 5",Blue);
+    snprintf(v,sizeof v,"AGE %lu S",(unsigned long)((millis()-radar.last)/1000));
+    textAt(201,94,radar.valid?v:"CHECK RX",Quiet);
+    card(12,126,296,69,Panel);
+    snprintf(v,sizeof v,"%d MV",cell.mv);
+    textAt(160,148,energy.cell?v:"CELL OFF",Ink,3);
+    textAt(160,178,"GPIO 4   ADC",Quiet);
+    button(18,205,284,46,energy.cell?"CELL ON":"ENABLE CELL",Green,false);
+    backButton(262,54,"BACK");return;
+  }
   if(view==View::Power){energyPage();return;}
   if(view==View::Update){updatePage();return;}
   if(view==View::Home){paintHub();return;}
@@ -794,8 +825,8 @@ void paintMenu() {
   const char *feel[]={"LOW","NORMAL","HIGH"};
 
   textAt(160,22,titles[page],tone,3);
-  for(int i=0;i<Pages;++i)pill(127+i*18,42,12,6,i==page?tone:0x2988);
-  for(int side:{-1,1}) {
+  if(page!=3)for(int i=0;i<Pages;++i)pill(136+i*18,42,12,6,i==page?tone:0x2988);
+  if(page!=3)for(int side:{-1,1}) {
     int cx=160+side*132;
     pill(cx-22,2,44,44,Card);
     for(int j=-9;j<=9;++j)rect(cx+side*(4-abs(j))-2,24+j,5,2,Ink);
@@ -855,7 +886,7 @@ void paintMenu() {
     card(8,rowTop[9],304,rowHeight[9]);
     pill(40,rowTop[9]+9,240,40,tone);textAt(160,rowTop[9]+29,"RESCAN CARD",0,3);
   }
-  pill(0,258,151,60,Card);textAt(75,288,"HOME",Ink);
+  pill(0,258,151,60,Card);textAt(75,288,page==3?"DEV":"HOME",Ink);
   pill(166,258,154,60,buttonFocus&&item==10?Blue:CardHi);
   textAt(243,288,"DONE",buttonFocus&&item==10?0:Ink,3);
   if(buttonFocus&&item!=10)rect(0,rowTop[item]+6,4,rowHeight[item]-12,0xFFFF);

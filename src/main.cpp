@@ -55,6 +55,7 @@ static bool storeUpright(){
 #include "display.h"
 #include "inputs.h"
 #include "ui.h"
+#include "boot_intro.h"
 
 static EyeConfig CFG;
 static Eye eye(CFG);
@@ -401,6 +402,24 @@ static void openMenu() {
   disp::setBrightness(CFG.brightness);
   resetFace();
 }
+// Reverse the procedural intro. Keep the cat readable after the faster flight.
+static void farewell() {
+  if(!ui::beginBoot(esp_random()%4))return;
+  const uint32_t start=millis();
+  bool first=true;
+  for(;;){
+    uint32_t t=millis()-start;
+    constexpr uint32_t flight=BootIntro::Duration-BootIntro::Launch;
+    uint32_t progress=t<flight/3?t*3:flight+(t-flight/3)*2;
+    if(progress>=BootIntro::Duration)break;
+    Rect area;
+    if(!ui::bootFrame(BootIntro::Duration-1-progress,area))break;
+    if(first){area=unite(area,Rect{73,73,392,392});first=false;}
+    if(!area.empty())drawRect(area);
+    delay(1);
+  }
+  ui::endBoot();
+}
 static void applyMenu(bool exit) {
   ui::apply(CFG); eye.configure(CFG);
   disp::setBrightness(CFG.brightness);
@@ -410,11 +429,11 @@ static void applyMenu(bool exit) {
     auto request=ui::takeRequest();
     if(request!=ui::Request::None){
       remember(false,true);
-      disp::setBrightness(0);disp::sleep(true);
       standbyMode=request==ui::Request::Off;
+      if(standbyMode){motor::stop();farewell();}
+      disp::setBrightness(0);disp::sleep(true);
       if(standbyMode){
         wakeHold=WakeHold{};
-        motor::stop();
         imu::standby();
       }
       pocket=true;return;

@@ -1,4 +1,8 @@
-# Starheart build 7 · Kobra S1 case v0.14
+# Starheart build 8 · Kobra S1 case v0.14
+
+## DEV
+
+LIVE MOTION shows IMU and touch health. RADAR AND CELL shows packet age, signal history and millivolts. SD CLIPS scans the card. Back returns to DEV.
 
 ## PWR → RADAR
 
@@ -8,9 +12,9 @@ Select a 1, 2 or 3 m software boundary. Compare the displayed centimetres at a k
 
 ## PWR → BATTERY
 
-Leave CELL disabled on USB alone. Verify the cell connector, polarity, protection and charge current compatibility independently before fitting a battery. The menu switch only enables measurements. With a verified single cell installed, enable CELL and wait six seconds. Compare the indicated millivolts against a meter on battery power. GPIO4 uses a candidate 3 or 1.5 divider factor based on ADC range. Disable CELL if the result disagrees. Voltage-based percentages and runtime are estimates. Runtime needs ten minutes and a fall of five points. RISING detects a voltage increase and can also occur after load changes. A full or already charging battery may show no animation. Neither input current nor charge cutoff is software controlled.
+Leave CELL disabled on USB alone. Verify the cell connector, polarity, protection and charge current compatibility independently before fitting a battery. The menu switch only enables measurements. With a verified single cell installed, open DEV → RADAR AND CELL, enable CELL and wait six seconds. Compare the indicated millivolts against a meter on battery power. GPIO4 uses a candidate 3 or 1.5 divider factor based on ADC range. Disable CELL if the result disagrees. Voltage-based percentages and runtime are estimates. Runtime needs ten minutes and a fall of five points. RISING detects a voltage increase and can also occur after load changes. A full or already charging battery may show no animation. Neither input current nor charge cutoff is software controlled.
 
-AUTO dims in sleep, while worn and after absence. ECO limits brightness and frame rate and spaces out account sync. FULL keeps normal performance except for low battery. Use LOCK for pocket mode and swipe up twice to unlock. Select LOCK → STANDBY → STANDBY for timed light sleep. Hold the screen for two seconds to reboot. The radar and touch controller remain powered. This is not a battery disconnect.
+AUTO dims in sleep, while worn and after absence. ECO limits brightness and frame rate and spaces out account sync. FULL keeps normal performance except for low battery. Use LOCK for pocket mode and swipe up twice to unlock. Select LOCK → STANDBY → STANDBY for a short nev :3 farewell followed by timed light sleep. Hold the screen for two seconds to reboot. The radar and touch controller remain powered. This is not a battery disconnect.
 
 ## ONLINE → UPDATE
 
