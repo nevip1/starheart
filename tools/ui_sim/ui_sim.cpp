@@ -63,6 +63,9 @@ int main(int argc,char** argv){
   // Every entry of the hub leads somewhere and BOOT-style cycling wraps around.
   fresh();tap(40,230);assert(ui::dashboard());paint("live");
   fresh();tap(200,230);paint("lock");
+  tap(235,210);paint("standby");assert(ui::takeRequest()==ui::Request::None);
+  tap(155,215);assert(ui::takeRequest()==ui::Request::Off);
+  fresh();tap(200,230);tap(80,210);assert(ui::takeRequest()==ui::Request::Pocket);
   fresh();tap(280,230);paint("power");
   tap(160,226);assert(ui::energy.cell);ui::cell.percent=78;ui::cell.mv=3970;paint("battery");
   tap(230,26);tap(100,145);assert(ui::energy.range==3);paint("radar");

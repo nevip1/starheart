@@ -66,7 +66,10 @@ static void refreshClock(){
   if(localClock::read(c)){eye.clock=c;ui::showClock(c);}
   lastClock=millis();
 }
-static bool pocket=false;
+#include "wake_hold.h"
+#include <WiFi.h>
+static bool pocket=false,standbyMode=false;
+static WakeHold wakeHold;
 static void remember(bool load=false,bool force=false){
   if(!load){
     eye.memory.mood=uint8_t(eye.personality.irritation*255);
@@ -408,12 +411,11 @@ static void applyMenu(bool exit) {
     if(request!=ui::Request::None){
       remember(false,true);
       disp::setBrightness(0);disp::sleep(true);
-      if(request==ui::Request::Off&&digitalRead(PIN_BOOT)==HIGH&&
-         esp_sleep_enable_ext0_wakeup((gpio_num_t)PIN_BOOT,0)==ESP_OK){
-        rtc_gpio_pullup_en((gpio_num_t)PIN_BOOT);
-        rtc_gpio_pulldown_dis((gpio_num_t)PIN_BOOT);
-        imu::standby();motor::stop();
-        esp_deep_sleep_start();
+      standbyMode=request==ui::Request::Off;
+      if(standbyMode){
+        wakeHold=WakeHold{};
+        motor::stop();
+        imu::standby();
       }
       pocket=true;return;
     }
@@ -888,7 +890,7 @@ void loop() {
   static Mood lastMood = Mood::AWAKE;
   static uint32_t sleepSince = 0; static bool screenOff = false;
 
-  senseHardware(millis());
+  if(!standbyMode)senseHardware(millis());
   uint32_t now = micros();
   float dt = (now - last) / 1e6f; last = now;
   if (dt > 0.08f) dt = 0.08f;
@@ -903,6 +905,28 @@ void loop() {
                  CFG.colIris,CFG.colWhite,pocket,ecoNow())){
       ui::apply(CFG);eye.configure(CFG);s_force=true;
     }
+  }
+  if(standbyMode){
+    // Touch IRQ is not reliable on all panels. Poll between light sleeps.
+    sensors::service();
+    int16_t x,y;
+    bool down=touch::read(x,y)==touch::State::Down;
+    if(wakeHold.update(down,millis())||digitalRead(PIN_BOOT)==LOW){
+      ESP.restart();
+      return;
+    }
+    if(down||WiFi.getMode()!=WIFI_OFF||cloud::screen().busy){
+      delay(40);
+    }else{
+      delay(10); // let the watchdog and network task run
+      esp_err_t result=esp_sleep_enable_timer_wakeup(250000);
+      if(result==ESP_OK){
+        result=esp_light_sleep_start();
+        esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_TIMER);
+      }
+      if(result!=ESP_OK)delay(120);
+    }
+    return;
   }
   if(pocket){
     handleButton();motor::update();

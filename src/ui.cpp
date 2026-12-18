@@ -39,7 +39,7 @@ static bool inMenu=false, redraw=false, sdReady=false;
 static bool booting=false;
 static BootIntro intro;
 static unsigned item=0;
-enum class View {Home,Detail,Live,Lock,Power,Cloud,Update};
+enum class View {Home,Detail,Live,Lock,Power,Cloud,Update,Standby};
 static View view=View::Home;
 EnergyOptions energy;
 static EnergyOptions savedEnergy;
@@ -373,8 +373,11 @@ bool gesture(int x,int y,int endX,int endY) {
         else if(!displayed.portal)cloud::send(cloud::Setup);
       }
     }else if(y>=257){view=View::Home;}
-    else if(view!=View::Live&&y>=180&&y<247&&x>=35&&x<285){
-      request=view==View::Power?Request::Off:Request::Pocket;return true;
+    else if(view==View::Lock&&y>=180&&y<247){
+      if(x>=166&&x<310)view=View::Standby;
+      else if(x>=10&&x<154){request=Request::Pocket;return true;}
+    }else if(view==View::Standby&&y>=181&&y<243&&x>=35&&x<285){
+      if(!cloud::screen().busy){request=Request::Off;return true;}
     }
     return false;
   }
@@ -708,7 +711,7 @@ static void updatePage(){
   backButton(262,54,"BACK");
 }
 static void paintUtility(){
-  bool off=view==View::Power;
+  bool off=view==View::Standby;
   if(view==View::Live){
     textAt(160,19,"LIVE MOTION",Ink,3);
     const bool oks[]={motionOK,touchOK};
@@ -740,11 +743,15 @@ static void paintUtility(){
     const uint16_t tone=off?accents[7]:accents[6];
     disc(160,50,36,mix(0,tone,60));
     glyph(off?8:7,160,50,tone,mix(0,tone,60));
-    textAt(160,108,off?"DEEP SLEEP":"POCKET",Ink,3);
+    textAt(160,108,off?"STANDBY":"POCKET",Ink,3);
     card(8,128,304,46,mix(0,tone,36));
-    textAt(160,143,off?"BOOT TO WAKE":"SWIPE UP TWICE",mix(Quiet,tone,150));
-    textAt(160,162,off?"OR CYCLE POWER":"OR HOLD BOOT",Ink);
-    button(35,181,250,62,off?"POWER OFF":"LOCK",tone,true,3);
+    textAt(160,143,off?"HOLD SCREEN 2 SEC":"SWIPE UP TWICE",mix(Quiet,tone,150));
+    textAt(160,162,off?"TO WAKE":"TO UNLOCK",Ink);
+    if(off)button(35,181,250,62,"STANDBY",tone,true,3);
+    else{
+      button(10,181,144,62,"LOCK",tone,true,3);
+      button(166,181,144,62,"STANDBY",accents[7],false);
+    }
   }
   backButton(262,54,"BACK");
 }
