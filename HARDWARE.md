@@ -1,8 +1,8 @@
-# Starheart build 18 · Kobra S1 case v0.14
+# Starheart build 19 · Kobra S1 case v0.14
 
 ## Startup
 
-Checks run during the intro. The logo appears on black. A white circle grows from the colon as the ball launches. The dark dot bounces on white until touch, motion, two fresh radar reports and a plausible battery reading have passed together for 420 ms. Disabled radar and CELL are exempt. Wi-Fi is optional. No timeout or skip. A failed input is retried and listed over serial every five seconds (0 means pending). The display dims during extended waits. Disable unused inputs before updating if the corresponding hardware is absent.
+Checks run during the intro. The logo appears on black. A white circle grows from the colon as the ball launches. The dark dot bounces on white until touch, motion, two fresh radar reports and a plausible battery reading have passed together for 420 ms. The background returns to black before the eyes open. Disabled radar and CELL are exempt. Wi-Fi is optional. No timeout or skip. A failed input is retried and listed over serial every five seconds (0 means pending). The display dims during extended waits. Disable unused inputs before updating if the corresponding hardware is absent.
 
 ## Clock
 

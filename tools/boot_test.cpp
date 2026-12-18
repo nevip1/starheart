@@ -54,7 +54,7 @@ int main() {
     assert(normal.loadingFrame(ms,true,r,checkBand));
     if(ms>2600&&ms<8100)assert(!r.empty());
 
-    if(ms==1400){
+    if(ms==1400||ms>=8850){
       uint16_t pixel;
       normal.renderRow(100,233,233,&pixel,1);
       assert(pixel==0);
@@ -86,6 +86,8 @@ int main() {
     assert(pending.loadingFrame(release,true,r));
     unsigned finish=release+(gift?BootIntro::Split-BootIntro::Catch+BootIntro::Meeting:1800);
     assert(pending.loadingFrame(finish-1,true,r));
+    pending.renderRow(30,232,232,line,1);
+    assert(line[0]==0); // No white backdrop after late hardware readiness.
     assert(!pending.loadingFrame(finish,true,r));
   }
   BootIntro title;title.reset(EyeConfig{},variant);

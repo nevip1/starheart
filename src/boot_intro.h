@@ -349,7 +349,8 @@ public:
     float t=clamp((float(elapsed)-start+150)/720);
     bloom=Full*smooth(t);
     int rows=466;
-    if(timeline>=gate)rows=int(466*(1-smooth((timeline-gate)/(first?420.f:630.f)))+.5f);
+    // Use real elapsed time here. The animation clock has already been remapped.
+    if(released)rows=int(466*(1-smooth((elapsed-delayMs-gate)/(first?420.f:630.f)))+.5f);
     if(elapsed>=start-150&&elapsed<flightStart){
       float wind=clamp((float(elapsed)-flightStart+150)/150);
       float pull=.15f*wind*wind*(1-wind);
