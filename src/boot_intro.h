@@ -308,9 +308,31 @@ public:
     for(unsigned i=2;i<=ms;i+=2)b.advance();
     return b;
   }
+private:
+  // Keep the physics clock independent of the logo-to-face timeline.
+  // Advancing the ball incrementally costs the same after a minute of waiting.
+  Ball moving;
+  uint32_t simulated=0,flightMs=0,delayMs=0;
+  bool loading=false,released=false;
+  Shape wash;
+public:
+  bool loadingFrame(uint32_t elapsed,bool ready,Rect &dirty) {
+    loading=true;
+    const unsigned gate=Catch+(first?Extra:0);
+    if(!released&&elapsed>=gate){
+      delayMs=elapsed-gate;
+      released=ready;
+    }
+    const unsigned timeline=elapsed-delayMs;
+    uint32_t flightStart=gate-(Catch-Launch);
+    flightMs=elapsed<flightStart?0:(released?gate+delayMs:elapsed)-flightStart;
+    return frame(timeline,dirty);
+  }
   void reset(const EyeConfig &config=EyeConfig{},unsigned path=0,bool welcome=false) {
     first=welcome;sky=false;
     variant=path%4;
+    loading=released=false;simulated=flightMs=delayMs=0;
+    moving=bounce(0,variant);wash=Shape{};
     cfg=config; previous={0,0,-1,-1}; last=-1;
     titleAlpha=0; titleScale=1;
     for(auto &s:parts)s=Shape{};
@@ -318,7 +340,7 @@ public:
   bool frame(uint32_t elapsed,Rect &dirty) {
     dirty={0,0,-1,-1};
     if(elapsed>=(first?FirstDuration:Duration))return false;
-    int tick=elapsed*60/1000;
+    int tick=int(uint64_t(elapsed+(loading?delayMs:0))*60/1000);
     if(tick==last)return true;
     last=tick;
     sky=first&&elapsed<Welcome;
@@ -345,7 +367,13 @@ public:
       float x=81,y=0,angle=0,rx=14,ry=14;
       if(elapsed>=Launch) {
         unsigned time=(elapsed<Catch?elapsed:Catch)-Launch;
-        Ball b=bounce(time,variant);
+        Ball b;
+        if(loading){
+          // Bound catch-up after a stalled device driver.
+          if(flightMs-simulated>500)simulated=flightMs-500;
+          while(flightMs-simulated>=2){moving.advance();simulated+=2;}
+          b=moving;
+        }else b=bounce(time,variant);
         x=b.x; y=b.y;
         float contact=1-smooth((b.age-24)/65.f);
         float flight=smooth(time/75.f);
@@ -388,10 +416,22 @@ public:
     if(first&&elapsed>=Split)for(auto &s:stars)now=join(now,bounds(s));
     for(auto &s:parts)now=join(now,bounds(s));
     dirty=join(previous,now);previous=now;
+    if(loading){
+      // A white wave follows the launch, then closes around the returning dot.
+      float k=smooth((ms-Launch)/380)*smooth((Split-ms)/420);
+      float radius=330*k;
+      if(radius!=wash.rx){
+        dirty=join(dirty,bounds(wash));
+        wash=ellipse(C+81*(1-k)*(ms<Catch),C,radius,radius,0,0xffff);
+        dirty=join(dirty,bounds(wash));
+      }
+      if(parts[0].on&&elapsed<Split)parts[0].color=blend(parts[0].color,0x1196,k);
+    }
     return true;
   }
   void renderRow(int y,int x0,int x1,uint16_t *out,int step) const {
     for(int x=x0;x<=x1;++x)out[(x-x0)*step]=0;
+    if(wash.on)paint(wash,y,x0,x1,out,step,0,465);
     paintTitle(y,x0,x1,out,step);
     if(!sky)for(auto &s:parts)paint(s,y,x0,x1,out,step,0,465);
     if(first)for(auto &s:stars)if(s.on&&fabsf(y-s.y)<=s.rx+s.ry+1)paint(s,y,x0,x1,out,step,0,465);

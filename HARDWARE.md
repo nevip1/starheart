@@ -1,8 +1,8 @@
-# Starheart build 13 · Kobra S1 case v0.14
+# Starheart build 14 · Kobra S1 case v0.14
 
 ## Startup
 
-The white loading screen waits for touch, live motion data, two fresh radar reports and a plausible battery reading. Disabled inputs show OFF and pass. After five seconds, RETRY restarts sampling. SKIP overrides missing inputs for this boot only. If touch is unavailable hold BOOT for two seconds or send lowercase s over serial. No internet connection is required to start.
+Checks run during the intro. The blue dot bounces against white until touch, motion, two fresh radar reports and a plausible battery reading have passed together for 420 ms. Disabled radar and CELL are exempt. Wi-Fi is optional. No timeout or skip. A failed input is retried and listed over serial every five seconds (0 means pending). The display dims during extended waits. Disable unused inputs before updating if the corresponding hardware is absent.
 
 ## Clock
 

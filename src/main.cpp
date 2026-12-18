@@ -897,19 +897,13 @@ static void pollRadar(uint32_t now){
   }
   r.expire(now);
 }
-// While the display is white only the centre canvas is sent. No idle
-// reactions or sleep timers run until the checks finish.
-static void startupChecks(){
-  uint32_t started=millis(),adc=started-250,paint=started-100;
-  uint32_t stable=0;
-  bool released=false,dimmed=false,rendered=false;
-  int pressed=0;
-  WakeHold key;
+// Poll on the main core alongside the animation. No additional Wire owner.
+struct StartupChecks {
+  uint32_t sampled=0,adc=0,stable=0,reported=0;
   ui::Startup s;
-  cloud::tick(int(eye.mood()),eye.memory.bond,eye.personality.energy,
-              eye.personality.curiosity,CFG.colIris,CFG.colWhite,false,ecoNow());
-  for(;;){
-    uint32_t now=millis(),age=now-started;
+  bool poll(uint32_t now){
+    if(now-sampled<25)return stable&&now-stable>=420;
+    sampled=now;
     pollHost(now);
     if(cloud::takeTimeSync())refreshClock(true);
     sensors::service();
@@ -919,46 +913,25 @@ static void startupChecks(){
     }
     float ax,ay,az;
     s.motion=imu::read(ax,ay,az)&&ax*ax+ay*ay+az*az>.01f;
+    if(!orientation.ready){
+      if(s.motion){mapAxes(ax,ay);orientation.sample(ax,ay,az,.025f,0);}
+      else orientation.stable=0;
+    }
     int16_t px=0,py=0;
-    auto touchState=touch::read(px,py);
-    s.touch=touchState!=touch::State::Error&&sensors::ready(I2C_TOUCH);
+    s.touch=touch::read(px,py)!=touch::State::Error&&sensors::ready(I2C_TOUCH);
     s.battery=!ui::energy.cell||ui::cell.percent>=0;
     s.radar=!ui::energy.range||(ui::radar.valid&&ui::radar.packets>=2&&now-ui::radar.last<3000);
-    if(!s.ready())stable=0;
-    else if(!stable)stable=now;
-    if(stable&&now-stable>=420&&age>=1700)break;
-    if(age>=5000&&!s.ready()){
-      if(key.update(digitalRead(PIN_BOOT)==LOW,now)||(Serial.available()&&Serial.read()=='s'))break;
-      if(touchState==touch::State::Down&&released){
-        int x,y;physToLog(px,py,x,y);
-        x-=73;y-=73;
-        pressed=y>=263&&y<=311?(x>=13&&x<153?1:x>=167&&x<307?2:0):0;
-      }else if(touchState==touch::State::Up){
-        released=true;
-        if(pressed==2)break;
-        if(pressed==1){
-          started=now;released=false;ui::radar=RadarSense{};ui::cell=CellSense{};
-          if(!radarPort&&ui::energy.range)startRadar();
-        }
-        pressed=0;
-      }else pressed=0;
-    }else {released=false;pressed=0;}
-    bool dim=age>20000;
-    if(dim!=dimmed){dimmed=dim;disp::setBrightness(dim?12:min(95,int(CFG.brightness)));}
-    if(now-paint>=(dim?400u:65u)){
-      paint=now;
-      rendered=ui::paintStartup(s,age);
-      if(rendered)drawRect({73,73,392,392});
-      else {Serial.println("Check screen unavailable, s to skip");delay(150);}
-    }
-    delay(24);
+    if(!s.ready()){
+      stable=0;
+      if(now-reported>=5000){
+        reported=now;
+        Serial.printf("Waiting: motion=%d touch=%d radar=%d battery=%d\n",s.motion,s.touch,s.radar,s.battery);
+        if(!radarPort&&ui::energy.range)startRadar();
+      }
+    }else if(!stable)stable=now;
+    return stable&&now-stable>=420;
   }
-  ui::endStartup();
-  int level=dimmed?12:min(95,int(CFG.brightness));
-  for(int i=15;i>=0;i--){disp::setBrightness(level*i*i/225);delay(14);}
-  disp::fill(0);
-  disp::setBrightness(CFG.brightness);
-}
+};
 static void senseHardware(uint32_t now){
   static uint32_t poll=0,adc=0,refresh=0,moving=0,lastHello=0,lastPlay=0,lastApproach=0;
   static bool walking=false,previous=false,wasCharging=false,wasLow=false;
@@ -1035,7 +1008,7 @@ void setup() {
     Serial.println("Storage unavailable, retrying in 2s");
     delay(2000);
   }
-  disp::setBrightness(55);disp::fill(0xffff);
+  disp::fill(0);
   startRadar();
   ui::init();remember(true);eye.restore();eye.pack=ui::imported;
   ui::apply(CFG); eye.configure(CFG);
@@ -1064,27 +1037,25 @@ void setup() {
   Serial.printf("Teile vorberechnet: %s (%lu ms)\n", spr ? "ok" : "FEHLER, langsamer Modus", millis() - tSpr);
   bool cableBoot=restartToken==cableToken;
   restartToken=0;
-  startupChecks();
-  if(cableBoot&&ui::cell.mv)ui::cell.cableStart(millis());
+  cloud::tick(int(eye.mood()),eye.memory.bond,eye.personality.energy,
+              eye.personality.curiosity,CFG.colIris,CFG.colWhite,false,ecoNow());
   welcome=welcome||(holidayReplay&&starTime::christmas(eye.clock));
   bool seamless=false;
   if (ui::beginBoot(esp_random()%4,welcome)) {
     seamless=ui::builtInBoot();
     uint32_t t=millis(); Rect area;
-    uint32_t lastSample=t;
-    while (ui::bootFrame(millis()-t,area)) {
-      // Learn upright during the intro, before the first turn.
-      if(!orientation.ready && millis()-lastSample>=25){
-        lastSample=millis();
-        float x,y,z;
-        if(imu::read(x,y,z)){
-          mapAxes(x,y);
-          orientation.sample(x,y,z,.025f,0);
-        } else orientation.stable=0;
-      }
-      if (!area.empty()) drawRect(area);
+    StartupChecks checks;
+    int brightness=-1;
+    for(;;){
+      uint32_t now=millis(),elapsed=now-t;
+      bool ready=checks.poll(now);
+      if(!ui::loadingFrame(elapsed,ready,area))break;
+      int target=!ready&&elapsed>20000?18:int(CFG.brightness);
+      if(target!=brightness){disp::setBrightness(target);brightness=target;}
+      if(!area.empty())drawRect(area);
       delay(1);
     }
+    if(cableBoot&&ui::cell.mv)ui::cell.cableStart(millis());
     ui::endBoot();
     if(welcome){
       Preferences p;

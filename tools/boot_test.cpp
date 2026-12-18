@@ -8,7 +8,7 @@ int main() {
   static_assert(BootIntro::Catch-BootIntro::Launch==2780,"Keep ball flight duration");
   static_assert(BootIntro::Duration-BootIntro::Split==780,"Keep eye transition duration");
   for(unsigned variant=0;variant<4;++variant) {
-  unsigned hits=0;
+  int hits=0;
   for(int ms=0;ms<=2780;++ms) {
     auto b=BootIntro::bounce(ms,variant);
     assert(b.x*b.x+b.y*b.y <= (BootIntro::Wall+.005f)*(BootIntro::Wall+.005f));
@@ -47,6 +47,26 @@ int main() {
   assert(hello.frame(BootIntro::FirstDuration-1,r));
   for(int y=0;y<466;++y)hello.renderRow(y,0,465,full.data()+466*y,1);
   assert(!hello.frame(BootIntro::FirstDuration,r));
+  // Simulate delayed hardware for both timelines, including the gift intro.
+  for(bool gift:{false,true}){
+    BootIntro pending;pending.reset(EyeConfig{},variant,gift);
+    unsigned release=12500;
+    uint16_t line[466];
+    int lastX=-1;bool moved=false;
+    for(unsigned ms=0;ms<release;ms+=25){
+      assert(pending.loadingFrame(ms,false,r));
+      if(ms<11000)continue;
+      pending.renderRow(233,0,465,line,1);
+      assert(line[232]==0xffff||line[233]==0xffff||line[50]==0xffff);
+      if(lastX>=0&&r.x0!=lastX)moved=true;
+      lastX=r.x0;
+    }
+    assert(moved);
+    assert(pending.loadingFrame(release,true,r));
+    unsigned finish=release+BootIntro::Split-BootIntro::Catch+(gift?BootIntro::Meeting:780);
+    assert(pending.loadingFrame(finish-1,true,r));
+    assert(!pending.loadingFrame(finish,true,r));
+  }
   BootIntro title;title.reset(EyeConfig{},variant);
   assert(title.frame(1400,r));
   uint16_t row[466];title.renderRow(233,0,465,row,1);
