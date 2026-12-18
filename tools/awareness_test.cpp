@@ -3,6 +3,17 @@
 #include <cstdio>
 int main(){
  EnergyOptions o;RadarSense r;
+ for(int mode=0;mode<3;++mode){
+   EnergyOptions options;options.mode=mode;
+   assert(!options.saving(-1,false,false));
+   assert(!options.saving(35,false,false));
+   assert(!options.saving(100,false,false));
+   assert(options.saving(34,false,false)==(mode!=2));
+   assert(options.saving(15,false,true));
+   assert(!options.saving(15,true,true));
+   options.cell=0;
+   assert(!options.saving(20,false,true));
+ }
  auto report=[&](uint32_t t,int cm){
    uint8_t bytes[]={110,uint8_t(cm?2:0),uint8_t(cm),uint8_t(cm>>8),98};
    for(auto b:bytes)r.feed(b,t,o);

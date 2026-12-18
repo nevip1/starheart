@@ -4,6 +4,10 @@
 
 struct EnergyOptions {
   uint8_t mode=0,range=2,filter=1,cell=1,wear=1;
+  bool saving(int percent,bool plugged,bool low)const{
+    if(plugged||!cell||percent<0||percent>=35)return false;
+    return mode!=2||low;
+  }
   bool valid()const{return mode<3&&range<4&&filter<3&&cell<2&&wear<2;}
 };
 struct RadarSense {

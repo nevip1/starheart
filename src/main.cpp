@@ -876,10 +876,7 @@ static void startRadar(){
     uart_driver_install(UART_NUM_1,1024,0,0,nullptr,0)==ESP_OK;
 }
 static bool ecoNow(){
-  if(onCable())return false;
-  return ui::energy.mode==1||ui::cell.low||
-    (ui::energy.mode==0&&(ui::worn||eye.mood()==Mood::SLEEP||
-     (ui::radar.valid&&!ui::radar.nearby&&millis()-ui::radar.away>45000)));
+  return ui::energy.saving(ui::cell.percent,onCable(),ui::cell.low);
 }
 static int batteryMv(){
   int sum=0;
@@ -1256,7 +1253,7 @@ void loop() {
   if (screenOff) { delay(20); return; }
 
   uint8_t b = powered?CFG.brightness:(uint8_t)(eye.brightness() * 255);
-  if(ecoNow())b=min(int(b),ui::cell.low?58:115);
+  if(ecoNow())b=min(int(b),ui::cell.low?58:(ui::energy.mode==1?85:115));
   if (abs((int)b - (int)curBright) > 2) { disp::setBrightness(b); curBright = b; }
 
   // Fester Takt, verpasste Termine nicht in einem Schub nachholen.
