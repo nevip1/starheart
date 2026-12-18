@@ -380,7 +380,18 @@ void Eye::update(float dt) {
     else if(personality.charging&&rnd()<.4f)motion_=personality.energy>.72f?Motion::Spark:Motion::Recharge;
     else if(clock.night()&&rnd()<.5f)motion_=Motion::Doze;
     else if(clock.valid()&&memory.hours[clock.hour]>=4&&rnd()<.35f)motion_=Motion::Listen;
-    else if(rnd()<.42f){
+    else if(rnd()<.5f&&(noSleep||c_.sleepAfter_s-idle_>34)){
+      // Long scenes (10-30 s): nobody watches around the clock, so give
+      // the idle time real stretches of life. Never repeat the last two.
+      static const Motion longs[]={Motion::Stargaze,Motion::Wanderlust,Motion::DeepThought,Motion::SleepyBlinks,
+        Motion::Patrol,Motion::Metronome,Motion::WatchBird,Motion::Hum,Motion::LazyRoll,Motion::Fidget,
+        Motion::Dreamy,Motion::SpiderWatch,Motion::Zen,Motion::Lighthouse};
+      const unsigned n=sizeof(longs)/sizeof(longs[0]);
+      unsigned pick=unsigned(rnd()*n)%n;
+      for(unsigned j=0;j<n&&(longs[pick]==longLast_[0]||longs[pick]==longLast_[1]);++j)pick=(pick+1)%n;
+      motion_=longs[pick];longLast_[1]=longLast_[0];longLast_[0]=motion_;
+      if(personality.energy<.28f&&rnd()<.3f)motion_=rnd()<.5f?Motion::Zen:Motion::SleepyBlinks;
+    }else if(rnd()<.42f){
       static const Motion plays[]={Motion::Hide,Motion::Daydream,Motion::Surprise,Motion::Stretch,
         Motion::Thinking,Motion::Suspicious,Motion::MeltAway,Motion::Peekaboo};
       motion_=plays[unsigned(rnd()*8)];

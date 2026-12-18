@@ -112,6 +112,7 @@ private:
   float dreamT_=5,nextDream_=60,dreamSide_=1,nextZ_=0;
   Pose startPose_;
   Motion motion_ = Motion::Count;
+  Motion longLast_[2]={Motion::Count,Motion::Count};
   float elapsed_ = 0, nextAct_ = 6, scale_ = 1;
   EyeConfig c_;
   Mood st_ = Mood::AWAKE;
