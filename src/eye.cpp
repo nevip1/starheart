@@ -186,6 +186,7 @@ void Eye::stroke(float pixels) {
   if(pixels<2)return;
   poke();
   if(st_!=Mood::AWAKE)setMood(Mood::AWAKE);
+  if(sulkT_>0||sulkPending_){sulkT_=0;sulkPending_=false;makeUp_=true;personality.irritation*=.4f;}
   cancelMotion();
   float amount=fminf(32,pixels)/1560.f;
   petTarget_=clamp01(petTarget_+amount*(.91f+.40f*personality.trust));
@@ -260,8 +261,41 @@ void Eye::respond(Cue cue) {
   if(cue==Cue::Poke||cue==Cue::Double){petTarget_=0;petGrace_=0;}
   bool sensor=cue==Cue::Gentle||cue==Cue::Lift||cue==Cue::Flip||cue==Cue::Land;
   if(sensor&&cue!=Cue::Flip&&(protect_>0||st_==Mood::SHAKE||st_==Mood::LOVE))return;
+  const bool tapped=cue==Cue::Poke||cue==Cue::Double;
+  if(tapped){
+    taps_+=cue==Cue::Double?1.6f:1;
+    // Silent treatment: taps only earn a "hmph" and a longer sulk.
+    if(sulkT_>0&&st_==Mood::AWAKE){
+      sulkT_=fminf(22,sulkT_+2.5f);
+      personality.irritation=clamp01(personality.irritation+.04f);
+      static const Motion hmph[]={Motion::Hmph,Motion::HmphNose,Motion::HmphShake};
+      react(pickAnnoyed(hmph,3));protect_=.5f;return;
+    }
+  }
+  if(cue==Cue::Hold&&sulkT_>0){sulkT_=0;makeUp_=false;personality.irritation*=.4f;makeUp();protect_=1.2f;return;}
+  if(cue==Cue::Pet&&makeUp_){makeUp_=false;personality.choose(cue,rnd());makeUp();protect_=1.2f;return;}
   Motion choice=personality.choose(cue,rnd());
-  if(cue==Cue::Double)choice=Motion::Knock;
+  if(cue==Cue::Double&&personality.irritation<.25f)choice=Motion::Knock;
+  if(tapped&&st_!=Mood::LOVE){
+    float irr=personality.irritation;
+    if((irr>.8f||taps_>6.5f)&&st_!=Mood::MAD){
+      // Fed up: angry brows and a shaky fume, then the silent treatment.
+      setMood(Mood::MAD);madSide_=rnd()<.5f?-1.f:1.f;fume_=true;
+      fumeStyle_=(fumeStyle_+1+unsigned(rnd()*2))%3;
+      buzz_=true;sulkPending_=true;taps_=0;personality.irritation=fmaxf(irr,.85f);
+      protect_=1.5f;return;
+    }
+    if(st_==Mood::MAD)return;   // already fuming
+    if(irr>.5f){
+      static const Motion annoyed[]={Motion::Huff,Motion::HeadShake,Motion::Pout,Motion::Roll,Motion::Glare,
+        Motion::Tsk,Motion::Grumble,Motion::LookAway};
+      choice=pickAnnoyed(annoyed,8);
+    }else if(irr>.22f||taps_>2.6f){
+      static const Motion irked[]={Motion::Squint,Motion::Flinch,Motion::SideEye,Motion::Dodge,
+        Motion::Stare,Motion::Recoil};
+      choice=pickAnnoyed(irked,6);
+    }
+  }
   if(cue==Cue::Lift&&rnd()<.5f)choice=Motion::Surprise;
   bool touch=cue==Cue::Poke||cue==Cue::Pet||cue==Cue::Hold||cue==Cue::Double||cue==Cue::Lift;
   if(touch&&motion_==Motion::Notice&&st_==Mood::AWAKE)return;   // let the double take finish
@@ -270,6 +304,22 @@ void Eye::respond(Cue cue) {
       personality.irritation<.1f&&rnd()<.17f&&st_!=Mood::LOVE){tap();protect_=1;return;}
   react(choice);
   protect_=sensor?.8f:1.2f;
+}
+void Eye::makeUp(){
+  static const Motion kinds[]={Motion::MakeUp,Motion::MakeUpShy,Motion::MakeUpSigh};
+  react(pickAnnoyed(kinds,3));
+}
+void Eye::sulk(){
+  static const Motion kinds[]={Motion::Ignore,Motion::IgnoreCasual,Motion::IgnoreSlump};
+  react(pickAnnoyed(kinds,3));
+}
+Motion Eye::pickAnnoyed(const Motion *list,unsigned n){
+  unsigned start=unsigned(rnd()*n)%n;
+  for(unsigned j=0;j<n;++j){
+    Motion m=list[(start+j)%n];
+    if(m!=annoyLast_[0]&&m!=annoyLast_[1]){annoyLast_[1]=annoyLast_[0];return annoyLast_[0]=m;}
+  }
+  return list[start];
 }
 void Eye::react(Motion motion) {
   idle_ = 0;
@@ -401,7 +451,22 @@ void Eye::update(float dt) {
   if (st_ == Mood::SHAKE && !animation::shakePose(shakeIndex_,stT_,pose))
     setMood(Mood::AWAKE);
   const bool burst = st_ == Mood::SHAKE;
-  if (st_ == Mood::MAD && stT_ > 2.6f) setMood(Mood::AWAKE);
+  if (st_ == Mood::MAD && stT_ > 2.6f) {
+    setMood(Mood::AWAKE);fume_=false;
+    if(sulkPending_){sulkPending_=false;sulkT_=12+6*rnd();sulk();}
+  }
+  taps_=fmaxf(0,taps_-dt*.55f);
+  if(sulkT_>0&&st_==Mood::AWAKE){
+    idle_=0;notice_=0;
+    sulkT_-=dt;
+    // Cooled off on his own; don't start another turn-away just before that.
+    if(sulkT_<=0||(motion_==Motion::Count&&sulkT_<3)){
+      sulkT_=0;
+      static const Motion cool[]={Motion::Sigh,Motion::CoolOff,Motion::Peek};
+      react(pickAnnoyed(cool,3));
+    }else if(motion_==Motion::Count)sulk();                  // keep sulking
+  }else if(st_!=Mood::AWAKE&&st_!=Mood::MAD&&!sulkPending_)sulkT_=0;
+  if(makeUp_&&st_==Mood::AWAKE&&petTarget_<.05f&&petGrace_<=0&&petLevel_<.05f&&motion_==Motion::Count){makeUp_=false;makeUp();}
 
   // Leerlauf unterbricht weder Eingaben noch das Einschlafen.
   // Boredom builds while nobody touches him; it fades the moment you do.
@@ -535,7 +600,11 @@ void Eye::update(float dt) {
                +.09f*fmaxf(fmaxf(petLevel_,heart_),motion_==Motion::Notice?1.f:0.f)
                -.15f*clamp01(personality.irritation/.6f)-.05f*bored_;
     switch(motion_){
-      case Motion::Glare: case Motion::Sulky: case Motion::SideEye: case Motion::Suspicious: want-=.13f;break;
+      case Motion::Glare: case Motion::Sulky: case Motion::SideEye: case Motion::Suspicious:
+      case Motion::Squint: case Motion::Huff: case Motion::Hmph: case Motion::Ignore: case Motion::Pout:
+      case Motion::Stare: case Motion::Tsk: case Motion::Grumble: case Motion::HmphNose: case Motion::HmphShake:
+      case Motion::IgnoreSlump: want-=.13f;break;
+      case Motion::MakeUp: case Motion::MakeUpShy: case Motion::MakeUpSigh: want+=.06f;break;
       case Motion::Wonder: case Motion::Stargaze: case Motion::Excited: case Motion::Surprise:
       case Motion::Hello: case Motion::Firefly: case Motion::Spark: want+=.1f;break;
       default:break;
@@ -588,6 +657,11 @@ void Eye::update(float dt) {
     tx_ = 0; ty_ = stT_ < .22f ? -.55f : stT_ < .38f ? .18f : 0;
   } else if (st_ == Mood::MAD) {
     tx_ = madSide_ * (stT_ > 1.25f && stT_ < 1.65f ? -.24f : .85f);
+    if(fume_){
+      if(fumeStyle_==0){tx_+=.07f*sinf(stT_*47);ty_+=.05f*sinf(stT_*53+1);}       // shaking with rage
+      else if(fumeStyle_==1){tx_=.04f*sinf(stT_*41);ty_=.1f+.12f*fabsf(sinf(stT_*5));} // glaring at you, huffing steam
+      else if(stT_<1.1f){tx_=.8f*(sinf(stT_*9)>0?1:-1);ty_=0;}                      // "ugh!" left, right...
+    }
     ty_ = .1f;
   }
   else if (st_ == Mood::SLEEPY) { tx_ = 0; ty_ = .35f; }

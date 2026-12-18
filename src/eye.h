@@ -124,6 +124,14 @@ private:
   float ampX_=1,ampY_=1;
   float notice_=0,bored_=0,pupil_=1;
   bool idlePlay_=false;
+  // Annoyance: tap spam, the fed-up fume, the silent treatment, making up.
+  float taps_=0,sulkT_=0;
+  bool sulkPending_=false,makeUp_=false,fume_=false;
+  Motion annoyLast_[2]={Motion::Count,Motion::Count};
+  Motion pickAnnoyed(const Motion *list,unsigned n);
+  void makeUp();
+  void sulk();
+  unsigned fumeStyle_=0;
   Motion boredLast_[2]={Motion::Count,Motion::Count};
   void vary();
   float elapsed_ = 0, nextAct_ = 6, scale_ = 1;

@@ -2,7 +2,7 @@
 #include <stdint.h>
 
 // Kleine Bewegungsabläufe statt Videobildern. Die ersten sechs laufen auch im Leerlauf; Stargaze bis Lighthouse sind lange Leerlauf-Szenen (10-30 s).
-enum class Motion : uint8_t { Wonder, Track, Shy, Roll, Nod, Peek, Excited, Nuzzle, Sad, Anxious, Shiver, Startle, Purr, Melt, ChinLift, Nestle, Tickle, Soothe, Boop, Inspect, SideEye, Glare, Sulky, Dodge, Skip, Rattle, Unsure, Float, Dangle, Invert, HangPeek, Lift, Hello, Land, Settle, Firefly, Drift, Listen, Recall, Doze, Horizon, Sneak, Breathe, Spark, Recharge, Spent, Yoohoo, Hiccup, Sneeze, Snow, Ghost, Fireworks, Valentine, Orbit, Hide, Daydream, Surprise, Stretch, Knock, Thinking, Suspicious, MeltAway, Peekaboo, Midnight, Stargaze, Wanderlust, DeepThought, SleepyBlinks, Patrol, Metronome, WatchBird, Hum, LazyRoll, Fidget, Dreamy, SpiderWatch, Zen, Lighthouse, PowerRush, ChargeSip, CableTug, ReleaseHop, Notice, Sigh, LookForYou, Count };
+enum class Motion : uint8_t { Wonder, Track, Shy, Roll, Nod, Peek, Excited, Nuzzle, Sad, Anxious, Shiver, Startle, Purr, Melt, ChinLift, Nestle, Tickle, Soothe, Boop, Inspect, SideEye, Glare, Sulky, Dodge, Skip, Rattle, Unsure, Float, Dangle, Invert, HangPeek, Lift, Hello, Land, Settle, Firefly, Drift, Listen, Recall, Doze, Horizon, Sneak, Breathe, Spark, Recharge, Spent, Yoohoo, Hiccup, Sneeze, Snow, Ghost, Fireworks, Valentine, Orbit, Hide, Daydream, Surprise, Stretch, Knock, Thinking, Suspicious, MeltAway, Peekaboo, Midnight, Stargaze, Wanderlust, DeepThought, SleepyBlinks, Patrol, Metronome, WatchBird, Hum, LazyRoll, Fidget, Dreamy, SpiderWatch, Zen, Lighthouse, PowerRush, ChargeSip, CableTug, ReleaseHop, Notice, Sigh, LookForYou, Squint, Flinch, Huff, HeadShake, Pout, Hmph, Ignore, MakeUp, Stare, Recoil, Tsk, Grumble, LookAway, HmphNose, HmphShake, IgnoreCasual, IgnoreSlump, MakeUpShy, MakeUpSigh, CoolOff, Count };
 struct Pose { float x=0, y=0, scale=1, upper=0, lower=0; };
 namespace animation {
   struct Key { uint16_t ms; int8_t x, y; uint8_t scale, upper, lower; };
@@ -182,6 +182,32 @@ inline const animation::Clip *motionClip(Motion id) {
   static const Key Sigh[] = {{0,0,0,100,0,0},{450,20,-70,106,0,0},{900,-30,-82,108,0,0},{1500,-50,30,96,38,0},{2300,-45,40,94,44,0},{2700,40,35,96,40,0},{3300,42,30,98,36,0},{3900,0,0,100,0,0}};
   // Bored: peers past both edges of the screen, then stares out: "hello??"
   static const Key LookForYou[] = {{0,0,0,100,0,0},{350,-95,0,92,24,0},{1100,-96,-10,90,26,0},{1350,-80,10,92,20,0},{1700,95,0,92,24,0},{2450,96,-10,90,26,0},{2700,0,-15,100,0,0},{2900,0,-20,118,0,0},{3500,0,-20,118,0,0},{3650,0,-45,122,0,10},{3800,0,-15,114,0,4},{3950,0,-45,122,0,10},{4100,0,-15,114,0,4},{4600,0,0,100,0,0}};
+  // Annoyance ladder. Irritated: narrowed eyes on your finger; a little cringe.
+  static const Key Squint[] = {{0,0,0,100,0,0},{180,0,-5,90,38,18},{900,10,-8,88,40,20},{1100,0,0,96,20,8},{1500,0,0,100,0,0}};
+  static const Key Flinch[] = {{0,0,0,100,0,0},{90,30,30,82,30,12},{350,40,35,84,28,10},{600,10,10,95,10,4},{900,0,0,100,0,0}};
+  // Annoyed: puff up, then a heavy exhale; "no no no"; a pout down and away.
+  static const Key Huff[] = {{0,0,0,100,0,0},{350,0,-20,122,10,0},{800,0,-25,124,12,0},{1300,0,30,90,42,10},{2000,20,35,92,40,10},{2600,0,0,100,0,0}};
+  static const Key HeadShake[] = {{0,0,0,100,0,0},{150,0,0,96,30,0},{280,-70,0,96,32,0},{410,70,0,96,32,0},{540,-70,0,96,32,0},{670,70,0,96,32,0},{800,-50,0,96,32,0},{930,40,0,96,30,0},{1200,0,0,98,30,0},{1700,0,0,100,0,0}};
+  static const Key Pout[] = {{0,0,0,100,0,0},{400,-55,55,104,30,30},{1800,-60,60,104,32,32},{2100,-20,50,104,30,30},{2400,-60,58,104,32,32},{3200,-58,58,104,30,30},{3800,0,0,100,0,0}};
+  // Silent treatment: a snappy look at you, then turned away even harder.
+  static const Key Hmph[] = {{0,0,0,100,0,0},{120,0,-5,94,28,0},{450,0,-5,94,30,0},{560,-95,15,90,40,8},{1400,-95,12,92,38,8},{1700,-92,10,93,36,6}};
+  // Turned away, peeking back now and then to check you're still there.
+  static const Key Ignore[] = {{0,0,0,100,0,0},{400,-92,10,94,34,6},{3000,-92,12,94,36,6},{3300,-40,0,96,30,4},{3900,-40,0,96,30,4},{4200,-94,8,92,36,6},{7500,-94,10,92,36,6},{7700,-20,-5,98,26,0},{8600,-20,-5,98,26,0},{8900,-95,10,92,36,6},{12500,-95,10,92,36,6},{13000,-50,0,96,30,4},{13600,-60,5,96,30,4}};
+  // Made up: still turned away, a reluctant peek, shy again, then softens.
+  static const Key MakeUp[] = {{0,0,0,100,0,0},{500,-80,10,94,30,4},{1300,-45,5,98,20,0},{1700,-80,10,94,28,4},{2400,-20,0,104,10,10},{3000,0,-10,112,0,28},{3600,0,-15,110,0,30},{4200,0,0,100,0,0}};
+  // More variety on every step of the annoyance ladder.
+  static const Key Stare[] = {{0,0,0,100,0,0},{250,0,0,96,40,22},{2000,0,0,96,40,22},{2300,8,-4,95,42,22},{2500,0,0,96,40,22},{3000,0,0,100,0,0}};
+  static const Key Recoil[] = {{0,0,0,100,0,0},{120,0,-30,80,10,0},{500,-10,-35,82,14,0},{900,0,-10,94,22,6},{1300,0,0,100,0,0}};
+  static const Key Tsk[] = {{0,0,0,100,0,0},{200,-60,10,96,38,10},{450,-60,10,96,38,10},{600,0,0,96,38,10},{750,12,0,96,38,10},{850,-12,0,96,38,10},{950,10,0,96,38,10},{1200,0,0,96,36,10},{1700,0,0,100,0,0}};
+  static const Key Grumble[] = {{0,0,0,100,0,0},{300,-20,30,98,44,14},{410,-30,24,98,44,14},{520,-10,36,98,44,14},{630,-30,36,98,44,14},{740,-10,24,98,44,14},{850,-30,36,98,44,14},{960,-10,36,98,44,14},{1070,-30,24,98,44,14},{1180,-10,36,98,44,14},{1290,-30,36,98,44,14},{1690,-20,30,98,44,14},{2190,0,0,100,0,0}};
+  static const Key LookAway[] = {{0,0,0,100,0,0},{150,95,-10,94,30,4},{2200,96,-12,94,32,4},{2700,0,0,100,0,0}};
+  static const Key HmphNose[] = {{0,0,0,100,0,0},{150,0,-5,94,28,0},{400,0,-5,94,30,0},{600,-70,-85,104,40,0},{1500,-72,-88,104,42,0},{1800,-80,-60,98,38,4}};
+  static const Key HmphShake[] = {{0,0,0,100,0,0},{200,-90,10,94,36,6},{320,-70,10,94,36,6},{440,-95,10,94,36,6},{560,-72,10,94,36,6},{680,-95,10,94,36,6},{1200,-92,10,93,36,6}};
+  static const Key IgnoreCasual[] = {{0,0,0,100,0,0},{500,90,-60,104,10,0},{2500,70,-75,106,8,0},{4500,92,-50,104,10,0},{5200,30,-10,98,24,4},{5800,30,-10,98,24,4},{6200,90,-60,104,10,0},{9000,75,-80,106,8,0},{11500,92,-55,104,10,0},{12500,85,-60,104,10,0}};
+  static const Key IgnoreSlump[] = {{0,0,0,100,0,0},{600,-80,60,100,40,24},{3500,-82,62,100,42,24},{3800,-60,50,104,30,18},{4100,-82,62,100,42,24},{8000,-80,60,100,40,24},{8400,-30,30,100,30,10},{9100,-30,30,100,30,10},{9500,-82,62,100,42,24},{12500,-80,60,100,40,24}};
+  static const Key MakeUpShy[] = {{0,0,0,100,0,0},{500,0,60,96,30,20},{1600,0,55,98,26,20},{2300,0,10,104,10,20},{2900,0,-15,114,0,32},{3500,0,-18,112,0,34},{4100,0,0,100,0,0}};
+  static const Key MakeUpSigh[] = {{0,0,0,100,0,0},{400,-80,10,94,30,4},{1200,0,-20,118,0,0},{2000,0,30,94,36,10},{2700,-30,-10,108,0,28},{3300,30,-10,108,0,28},{3900,0,-12,110,0,30},{4500,0,0,100,0,0}};
+  static const Key CoolOff[] = {{0,0,0,100,0,0},{600,-50,10,98,30,4},{1400,-10,0,100,14,0},{1700,0,-20,106,0,10},{1850,0,-5,100,0,4},{2000,0,-20,106,0,10},{2600,0,0,100,0,0}};
   static const Clip clips[] = {
     {Wonder, sizeof(Wonder) / sizeof(Key)},
     {Track, sizeof(Track) / sizeof(Key)},
@@ -268,6 +294,26 @@ inline const animation::Clip *motionClip(Motion id) {
     {Notice,sizeof(Notice)/sizeof(Key)},
     {Sigh,sizeof(Sigh)/sizeof(Key)},
     {LookForYou,sizeof(LookForYou)/sizeof(Key)},
+    {Squint,sizeof(Squint)/sizeof(Key)},
+    {Flinch,sizeof(Flinch)/sizeof(Key)},
+    {Huff,sizeof(Huff)/sizeof(Key)},
+    {HeadShake,sizeof(HeadShake)/sizeof(Key)},
+    {Pout,sizeof(Pout)/sizeof(Key)},
+    {Hmph,sizeof(Hmph)/sizeof(Key)},
+    {Ignore,sizeof(Ignore)/sizeof(Key)},
+    {MakeUp,sizeof(MakeUp)/sizeof(Key)},
+    {Stare,sizeof(Stare)/sizeof(Key)},
+    {Recoil,sizeof(Recoil)/sizeof(Key)},
+    {Tsk,sizeof(Tsk)/sizeof(Key)},
+    {Grumble,sizeof(Grumble)/sizeof(Key)},
+    {LookAway,sizeof(LookAway)/sizeof(Key)},
+    {HmphNose,sizeof(HmphNose)/sizeof(Key)},
+    {HmphShake,sizeof(HmphShake)/sizeof(Key)},
+    {IgnoreCasual,sizeof(IgnoreCasual)/sizeof(Key)},
+    {IgnoreSlump,sizeof(IgnoreSlump)/sizeof(Key)},
+    {MakeUpShy,sizeof(MakeUpShy)/sizeof(Key)},
+    {MakeUpSigh,sizeof(MakeUpSigh)/sizeof(Key)},
+    {CoolOff,sizeof(CoolOff)/sizeof(Key)},
 
   };
   static_assert(sizeof(clips)/sizeof(Clip)==(unsigned)Motion::Count,"Missing clip");
