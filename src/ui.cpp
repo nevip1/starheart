@@ -39,7 +39,7 @@ static bool inMenu=false, redraw=false, sdReady=false;
 static bool booting=false;
 static BootIntro intro;
 static unsigned item=0;
-enum class View {Home,Dev,Reset,Erasing,ResetFailed,Hardware,Detail,Live,Lock,Power,Cloud,Update,Standby};
+enum class View {Home,Dev,Gift,Reset,Erasing,ResetFailed,Hardware,Detail,Live,Lock,Power,Cloud,Update,Standby};
 static View view=View::Home;
 EnergyOptions energy;
 static EnergyOptions savedEnergy;
@@ -49,7 +49,7 @@ bool worn=false;
 bool noSleep=false; // Session only. Never write a bench test to NVS.
 static bool radarTab=false;
 static int confirmBuild=0;
-void refreshEnergy(){if(inMenu&&(view==View::Dev||view==View::Reset||view==View::Hardware||view==View::Power||view==View::Home))redraw=true;}
+void refreshEnergy(){if(inMenu&&(view==View::Dev||view==View::Gift||view==View::Reset||view==View::Hardware||view==View::Power||view==View::Home))redraw=true;}
 static Request request=Request::None;
 static unsigned preferred=5;
 static float axis[3],spin;
@@ -308,12 +308,14 @@ bool gesture(int x,int y,int endX,int endY) {
   int dx=endX-x,dy=endY-y,page=pages[item];
   x-=Offset;y-=Offset;
   buttonFocus=false;redraw=true;
-  if(view==View::Reset){
+  if(view==View::Reset||view==View::Gift){
     if(y>=258&&abs(dx)<25&&abs(dy)<25)view=View::Dev;
     auto c=cloud::screen();
     if(x>=10&&x<=82&&y>=180&&y<=244&&x+dx>=244&&abs(dy)<=40&&
        !c.busy&&!c.portal&&!c.pairing&&!cell.low){
-      view=View::Erasing;request=Request::Reset;return true;
+      if(view==View::Gift)request=Request::Gift;
+      else {view=View::Erasing;request=Request::Reset;}
+      return true;
     }
     return false;
   }
@@ -333,10 +335,11 @@ bool gesture(int x,int y,int endX,int endY) {
     }else if(view==View::Dev){
       if(y>=258){if(x<152)view=View::Home;else if(x>=168)view=View::Reset;}
       else if(x>=18&&x<302){
-        if(y>=44&&y<92)view=View::Live;
-        if(y>=98&&y<146)view=View::Hardware;
-        if(y>=152&&y<200){view=View::Detail;focus(9);}
-        if(y>=206&&y<254&&!cell.low)noSleep=!noSleep;
+        if(y>=40&&y<79)view=View::Live;
+        if(y>=84&&y<123)view=View::Hardware;
+        if(y>=128&&y<167){view=View::Detail;focus(9);}
+        if(y>=172&&y<211&&!cell.low)noSleep=!noSleep;
+        if(y>=216&&y<255)view=View::Gift;
       }
     }else if(view==View::Hardware){
       if(y>=258)view=View::Dev;
@@ -773,10 +776,20 @@ static void paintUtility(){
 void resetFailed(){view=View::ResetFailed;redraw=true;}
 void paintMenu() {
   clear();redraw=false;
-  if(view==View::ResetFailed){textAt(160,134,"RESET FAILED",accents[7],3);textAt(160,183,"CHECK STORAGE",Ink);backButton(262,54,"BACK");return;}
+  if(view==View::ResetFailed){textAt(160,134,"SAVE FAILED",accents[7],3);textAt(160,183,"CHECK STORAGE",Ink);backButton(262,54,"BACK");return;}
   if(view==View::Erasing){
     textAt(160,134,"RESETTING",Blue,3);
     textAt(160,183,"KEEP POWER ON",Ink);return;
+  }
+  if(view==View::Gift){
+    textAt(160,27,"GIFT MODE",Blue,3);
+    textAt(160,66,"KEEP LOOK AND MEMORY",Ink);
+    textAt(160,91,"WIFI STAYS LINKED",Quiet);
+    textAt(160,122,"HOLD 2S TO WAKE",Ink);
+    textAt(160,149,"PLAY FIRST LIGHT",Blue);
+    auto c=cloud::screen();
+    button(10,180,300,64,cell.low?"LOW CELL":c.busy||c.portal||c.pairing?"CLOSE WIFI TASK":"SWIPE RIGHT TO ARM",Blue,false);
+    backButton(262,54,"CANCEL");return;
   }
   if(view==View::Reset){
     textAt(160,28,"RESET STAR",accents[7],3);
@@ -790,10 +803,11 @@ void paintMenu() {
   }
   if(view==View::Dev){
     textAt(160,26,"DEV",Blue,3);
-    button(18,44,284,48,"LIVE MOTION",Blue,false);
-    button(18,98,284,48,"RADAR AND CELL",Green,false);
-    button(18,152,284,48,"SD CLIPS",0xFCF4,false);
-    button(18,206,284,48,cell.low?"LOW CELL":noSleep?"NO SLEEP ON":"NO SLEEP OFF",cell.low?Quiet:noSleep?Green:Blue,noSleep);
+    button(18,40,284,39,"LIVE MOTION",Blue,false);
+    button(18,84,284,39,"RADAR AND CELL",Green,false);
+    button(18,128,284,39,"SD CLIPS",0xFCF4,false);
+    button(18,172,284,39,cell.low?"LOW CELL":noSleep?"NO SLEEP ON":"NO SLEEP OFF",cell.low?Quiet:noSleep?Green:Blue,noSleep);
+    button(18,216,284,39,"GIFT MODE",Blue,true);
     button(10,262,142,50,"BACK",Blue,false);
     button(168,262,142,50,"RESET",accents[7],false);return;
   }

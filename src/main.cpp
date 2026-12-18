@@ -84,7 +84,7 @@ static void remember(bool load=false,bool force=false){
     Memories m;
     size_t len=p.getBytesLength("bond");
     // Earlier versions stored just the first four fields.
-    if(len==sizeof m||len==offsetof(Memories,lastMinute)){
+    if(len==sizeof m||len==offsetof(Memories,gestures)||len==offsetof(Memories,lastMinute)){
       p.getBytes("bond",&m,len);
       if(m.valid())eye.memory=savedBond=m;
     }
@@ -152,17 +152,18 @@ static Rect toLog(const Rect &r) {
 static uint16_t rowBuf[2][LCD_W > LCD_H ? LCD_W : LCD_H];   // je Kern eine Zeile
 static uint32_t boltStart=0;
 static int boltFrame=-1;
+static bool reverseBolt=false;
 // Time is latched once per frame before dispatching either render core.
 static void chargeRow(int y,int a,int b,uint16_t *dst,int step){
   if(boltFrame<0||y<353||y>416)return;
-  int t=boltFrame;
+  int t=reverseBolt?108-boltFrame:boltFrame;
   int dy=y-362+int(6*sinf(t*.14f));
   if(dy<0||dy>44)return;
   int l=dy<24?236-dy*3/4:233-(dy-24)/3;
   int r=dy<20?240-dy/3:248-(dy-20)*7/8;
   int fade=min(12,min(t,108-t));
   int k=fade*(dy>44-t*2?5:2);
-  uint16_t color=((k/3)<<11)|(k<<5)|k/2;
+  uint16_t color=reverseBolt?((k/2)<<11)|((k/2)<<5)|k/3:((k/3)<<11)|(k<<5)|k/2;
   for(int x=max(a,l);x<=min(b,r);x++)dst[(x-a)*step]=color;
 }
 static void renderRows(int ya, int yb) {
@@ -435,6 +436,7 @@ static bool prepareStar(bool &welcome){
     welcome=!remote.isKey("login");
     remote.end();
   }
+  welcome=welcome||local.getBool("gift",false);
   local.end();
   return true;
 }
@@ -443,6 +445,13 @@ static void applyMenu(bool exit) {
   disp::setBrightness(CFG.brightness);
   if (exit) {
     auto request=ui::takeRequest();
+    if(request==ui::Request::Gift){
+      Preferences p;
+      if(!p.begin("starheart",false)||!p.putBool("gift",true)){
+        ui::resetFailed();return;
+      }
+      p.end();
+    }
     if(request==ui::Request::Reset){
       Preferences p;
       if(!p.begin("starheart",false)||!p.putBool("wipe",true)){
@@ -464,7 +473,7 @@ static void applyMenu(bool exit) {
     ui::leave();
     if(request!=ui::Request::None){
       remember(false,true);
-      standbyMode=request==ui::Request::Off;
+      standbyMode=request==ui::Request::Off||request==ui::Request::Gift;
       if(standbyMode){motor::stop();farewell();}
       disp::setBrightness(0);disp::sleep(true);
       if(standbyMode){
@@ -609,6 +618,7 @@ static void handleImu(float dt) {
   float ax, ay, az;
   static bool tilting = false;
   if (touching || !imu::read(ax, ay, az)) {
+    eye.gravity(0,0);
     handling=Handling{};
     if (tilting && !touching) eye.setTilt(false,0,0);
     wake=WakeMotion{};body=Body{};lull=0;
@@ -646,9 +656,17 @@ static void handleImu(float dt) {
   }
   if(saveUpright && orientation.ready) storeUpright();
   if(orientation.flipped) {
+    eye.gravity(0,0);
     eye.hanging();eye.setTilt(true,0,-1);tilting=true;
     return;
   }
+  // Use sustained gravity in the calibrated screen plane, separately
+  // from the existing transient tilt gesture. Suppress walking impulses.
+  if(orientation.ready&&handling.wear<=0&&!jolts.busy()&&jerk<.32f){
+    float side=(handed?handed:1)*(orientation.uy*fx-orientation.ux*fy);
+    float down=orientation.ux*fx+orientation.uy*fy;
+    eye.gravity(fminf(1,fmaxf(-1,side)),fminf(1,fmaxf(-1,down)));
+  }else eye.gravity(0,0);
   float vertical=orientation.ready?-(orientation.ux*fx+orientation.uy*fy):0;
   float gain=ui::gain(0);
   Cue detected=handling.update(dt,vertical,fz,jerk,jx*gain,jy*gain);
@@ -733,7 +751,7 @@ static void handleSerial() {
     else if (c == 'k') { orientation=Orientation{};saveUpright=true;eye.setTilt(false,0,0);Serial.println("Hold upright to calibrate"); }
     else if (c == 'u') eye.respond(Cue::Flip);
     else if (c == 'l') eye.respond(Cue::Lift);
-    else if (c == 'c') {eye.power(true,false);eye.react(Motion::Recharge);boltStart=millis();}
+    else if (c == 'c') {eye.power(true,false);reverseBolt=false;boltStart=millis();}
     else if (c == 'v') eye.power(false,true);
     else if (c == 'x') eye.power(false,false);
     else if (c == 's') eye.shake();
@@ -843,15 +861,21 @@ static void senseHardware(uint32_t now){
   if(r.visits!=greeted){
     greeted=r.visits;lastPlay=now;
     if(here&&active&&
-       (!lastHello||now-lastHello>18000||(now-lastHello>8500&&now-r.away<9000))){
+       (eye.hiding()||!lastHello||now-lastHello>18000||(now-lastHello>8500&&now-r.away<9000))){
       if(eye.mood()==Mood::SLEEP||eye.mood()==Mood::SLEEPY)eye.poke();
-      if(now-r.away>600000)eye.react(Motion::Excited);
-      else if(lastHello&&now-r.away<9000)eye.react(Motion::Peekaboo);
-      else if(eye.settled())eye.react(r.visits%2?Motion::Hello:Motion::Inspect);
+      if(eye.mood()==Mood::AWAKE)eye.returnHome(r.away?(now-r.away)/1000:30);
       lastHello=now;
     }
   }
-  if(here!=previous){if(!here)eye.visit(false);previous=here;}
+  // Only begin a waiting game on a confirmed departure, never on a
+  // missing UART frame, pocket mode or walking past somebody.
+  if(previous&&!here&&r.valid&&!r.session&&r.away&&now-r.away<500&&
+     active&&!ui::worn&&!c.low&&eye.settled()&&r.visits%3==1)eye.react(Motion::Hide);
+  if(here!=previous){
+    if(here&&active&&eye.hiding())eye.returnHome(0);
+    eye.presence(here);
+    previous=here;
+  }
   if(active&&here&&r.cm>0&&now-r.last<3000){
     if(eye.settled()&&r.trend==1&&now-r.changed<1200&&now-lastApproach>12000){
       eye.react(r.cm<55?Motion::Shy:Motion::Wonder);
@@ -860,7 +884,7 @@ static void senseHardware(uint32_t now){
       eye.react((esp_random()&1)?Motion::Yoohoo:Motion::SideEye);lastPlay=now;
     }
   }
-  if(o.cell&&now-adc>=1000){
+  if(o.cell&&now-adc>=250){
     adc=now;
     int sum=0;
     for(int i=0;i<8;i++)sum+=analogReadMilliVolts(STAR_CELL_ADC);
@@ -868,10 +892,19 @@ static void senseHardware(uint32_t now){
     // 100k/200k divider. Reject readings outside the single-cell window.
     c.sample(pin<1500?pin*3:pin*3/2,now);
   }
-  if(active&&(wasCharging!=c.charging||wasLow!=c.low)){
+  static uint32_t unplugAt=0;
+  if(c.unplugged){unplugAt=now;c.unplugged=false;}
+  if(!o.cell||!c.mv){
+    unplugAt=0;
+    wasLow=wasCharging=false;
+    eye.personality.charging=eye.personality.low=false;
+  }else if(active&&(wasCharging!=c.charging||wasLow!=c.low)){
+    if(wasCharging&&!c.charging&&unplugAt&&now-unplugAt<3000&&!c.low){
+      eye.unplug();boltStart=now;reverseBolt=true;
+    }
     eye.power(c.charging,c.low);
-    if(c.charging&&!wasCharging){eye.react(Motion::Recharge);boltStart=now;}
-    wasCharging=c.charging;wasLow=c.low;
+    if(c.charging&&!wasCharging){boltStart=now;reverseBolt=false;}
+    unplugAt=0;wasCharging=c.charging;wasLow=c.low;
   }
   if(now-refresh>=500){refresh=now;ui::refreshEnergy();}
 }
@@ -936,7 +969,7 @@ void setup() {
     ui::endBoot();
     if(welcome){
       Preferences p;
-      if(p.begin("starheart",false)){p.putBool("greeted",true);p.end();}
+      if(p.begin("starheart",false)){if(p.putBool("greeted",true)&&p.isKey("gift"))p.remove("gift");p.end();}
     }
   }
   if (!seamless) disp::fill(0);
@@ -1062,6 +1095,7 @@ void loop() {
   }
 
   if (ui::menu()) {
+    eye.gravity(0,0);
     handling=Handling{}; jolts=Jolts{};
     screenOff=false; sleepSince=0; curBright=0;
     motor::update();

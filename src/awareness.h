@@ -3,7 +3,7 @@
 #include <cmath>
 
 struct EnergyOptions {
-  uint8_t mode=0,range=2,filter=1,cell=0,wear=1;
+  uint8_t mode=0,range=2,filter=1,cell=1,wear=1;
   bool valid()const{return mode<3&&range<4&&filter<3&&cell<2&&wear<2;}
 };
 struct RadarSense {
@@ -74,7 +74,10 @@ struct RadarSense {
 struct CellSense {
   int mv=0,percent=-1,base=0,peak=0,stable=0,minutes=-1,start=0;
   uint32_t anchor=0,rise=0,since=0;
-  bool charging=false,low=false;
+  bool charging=false,low=false,unplugged=false;
+  int reference=0;
+  unsigned up=0,down=0;
+  uint32_t lastEdge=0;
   static int estimate(int v){
     const int table[]={3300,3550,3660,3720,3760,3800,3850,3910,3980,4070,4200};
     for(int i=1;i<=10;i++)if(v<table[i])
@@ -84,19 +87,36 @@ struct CellSense {
   // Estimate only. Voltage rebound after load changes can mimic a charger.
   void sample(int raw,uint32_t now){
     if(raw<2800||raw>4320){*this=CellSense{};return;}
+    // Separate sustained steps from the slow percentage filter. Require
+    // three consistent samples and a minimum interval between edges.
+    unplugged=false;
+    if(!reference)reference=raw;
+    if(!charging){
+      if(raw-reference>=85)++up;
+      else {up=0;reference=(reference*7+raw+4)/8;}
+      if(up>=3&&(!lastEdge||now-lastEdge>=1500)){
+        charging=true;peak=raw;rise=lastEdge=now;minutes=-1;start=0;up=down=0;
+      }
+    }else{
+      if(raw<peak-65)++down;else down=0;
+      if(down>=3&&now-lastEdge>=1200){
+        charging=false;unplugged=true;reference=base=raw;anchor=lastEdge=now;up=down=0;
+        mv=raw;
+      }
+    }
     mv=mv?(mv*3+raw+2)/4:raw;
     if(stable<5){++stable;base=mv;anchor=now;return;}
     percent=estimate(mv);low=percent<=(low?22:15);
     if(!start){start=percent;since=now;}
     if(!charging){
       if(mv<base||now-anchor>60000){base=mv;anchor=now;}
-      if(mv-base>=90&&now-anchor>=6000){charging=true;peak=mv;rise=now;minutes=-1;start=0;}
+      if(mv-base>=90&&now-anchor>=6000&&now-lastEdge>3000){charging=true;peak=mv;lastEdge=rise=now;minutes=-1;start=0;down=0;}
       else if(now-since>=600000&&start-percent>=5)
         minutes=int((now-since)/60000)*percent/(start-percent);
     }else{
       start=0;
       if(mv>peak+8){peak=mv;rise=now;}
-      if(mv<peak-65||now-rise>240000){charging=false;anchor=now;base=mv;}
+      if(now-rise>240000){charging=false;anchor=now;reference=base=mv;up=down=0;}
     }
   }
 };

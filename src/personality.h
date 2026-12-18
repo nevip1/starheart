@@ -2,7 +2,7 @@
 #include <initializer_list>
 #include "motions.h"
 #include <math.h>
-enum class Cue { Idle, Pet, Hold, Poke, Double, Gentle, Flip, Lift, Land, Up, Down, Across, Charge, Low, Count };
+enum class Cue { Idle, Pet, Hold, Poke, Double, Gentle, Flip, Lift, Land, Up, Down, Across, Charge, Low, Unplug, Count };
 class Personality {
   Motion history[3]={Motion::Count,Motion::Count,Motion::Count};
   float pressure=0;
@@ -53,7 +53,8 @@ public:
       case Cue::Up:return pick({M::Wonder,M::Lift,M::Spark});
       case Cue::Down:return pick({M::Sad,M::Settle,M::Shy});
       case Cue::Across:return pick({M::Shiver,M::Dodge,M::Rattle});
-      case Cue::Charge:return pick({M::Spark,M::Recharge,M::Excited});
+      case Cue::Charge:return pick({M::PowerRush,M::Recharge,M::ChargeSip});
+      case Cue::Unplug:return pick({M::CableTug,M::ReleaseHop,M::Unsure});
       case Cue::Low:return pick({M::Spent,M::Doze,M::Sad});
       default:
         if(irritation>.48f)return pick({M::SideEye,M::Sulky,M::Roll,M::Sneak});

@@ -26,6 +26,11 @@ struct Memories {
   float bond=0,side=0;
   uint32_t lastMinute=0,midnight=0;
   uint8_t hours[24]={},colors[5]={},mood=0,experience=0;
+  // Older version 1 records ended on a four-byte boundary.
+  alignas(4) uint8_t gestures[3]={}; // slow, brisk, circular
+  bool likes(unsigned i) const {
+    return i<3&&gestures[i]>=4&&gestures[i]>gestures[(i+1)%3]&&gestures[i]>gestures[(i+2)%3];
+  }
   unsigned favorite()const{
     unsigned best=0;
     for(unsigned i=1;i<5;i++)if(colors[i]>colors[best])best=i;

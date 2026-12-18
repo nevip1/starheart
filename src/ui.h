@@ -28,7 +28,7 @@ bool action(Action a); // true if menu should close
 bool dirty();
 bool gesture(int x,int y,int endX,int endY);
 void paintMenu();
-enum class Request {None,Pocket,Off,Reset};
+enum class Request {None,Pocket,Off,Reset,Gift};
 Request takeRequest();
 void resetFailed();
 bool dashboard();

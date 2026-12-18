@@ -32,6 +32,11 @@ public:
   void pokeSide(int side);
   void circle(int direction);
   void visit(bool present);
+  void presence(bool here){near_=here;}
+  bool hiding()const{return motion_==Motion::Hide;}
+  void gravity(float x,float y){gravX_=x;gravY_=y;}
+  void returnHome(uint32_t seconds);
+  void unplug();
   bool settled()const{return st_==Mood::AWAKE&&motion_==Motion::Count&&!tiltOn_&&petLevel_==0&&woozy_==0&&!waking_&&!looking_&&wink_==0;}
   Motion current()const{return motion_;}
   void playPack(){if(pack.count){react(Motion::Track);custom_=true;mirror_=1;tempo_=1;}}
@@ -114,6 +119,7 @@ private:
   Motion motion_ = Motion::Count;
   Motion longLast_[2]={Motion::Count,Motion::Count};
   // Life layer: breathing, hovering, wandering gaze; per-play variation.
+  float gravX_=0,gravY_=0,driftAimX_=0,driftAimY_=0,hideTime_=0;
   float life_=0,lifeT_=0,breath_=0,restX_=0,restY_=0;
   float ampX_=1,ampY_=1;
   void vary();

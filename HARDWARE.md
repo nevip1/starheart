@@ -1,6 +1,10 @@
-# Starheart build 11 · Kobra S1 case v0.14
+# Starheart build 12 · Kobra S1 case v0.14
 
 ## DEV
+
+GIFT MODE → swipe right plays the farewell and enters standby. Hold the screen for two seconds to restart. The next completed boot plays First Light once. The gift flag survives an interrupted intro. Colors, settings, bond, device pairing and Wi-Fi credentials remain in place. Use RESET instead to remove personal data before handing over a device.
+
+The hiding game waits for touch, handling or renewed radar presence. Face-down sleep and low power still take priority. A missed radar packet does not start the game. Preferred strokes and circles are learned across restarts. For gravity, run MOTION → DIRECTIONS in the final case.
 
 RESET opens a separate confirmation screen. Swipe across the red bar from left to right to erase the local star and restart. This clears settings, calibration, memories, imported clip cache, Wi-Fi credentials, pairing and equipped colors. It preserves firmware, SD files, hardware clock, web account and collection. If offline or unlink fails, remove the old entry in My stars. A new or reset star gets a 20.76 s welcome with a comet, heart constellation and its first encounter with a firefly. Regular boot and standby retain their 6.36 s timing.
 
@@ -17,7 +21,7 @@ Select a 1, 2 or 3 m software boundary. Compare the displayed centimetres at a k
 
 ## PWR → BATTERY
 
-Leave CELL disabled on USB alone. Verify the cell connector, polarity, protection and charge current compatibility independently before fitting a battery. The menu switch only enables measurements. With a verified single cell installed, open DEV → RADAR AND CELL, enable CELL and wait six seconds. Compare the indicated millivolts against a meter on battery power. GPIO4 uses a candidate 3 or 1.5 divider factor based on ADC range. Disable CELL if the result disagrees. Voltage-based percentages and runtime are estimates. Runtime needs ten minutes and a fall of five points. RISING detects a voltage increase and can also occur after load changes. A full or already charging battery may show no animation. Neither input current nor charge cutoff is software controlled.
+CELL measurement defaults to on for new installations and resets. Saved choices are preserved. Turn it off for USB-only use. Verify the cell connector, polarity, protection and charge current compatibility independently before fitting a battery. The menu switch only enables measurements. With a verified single cell installed, open DEV → RADAR AND CELL, check CELL is enabled and wait two seconds. Compare the indicated millivolts against a meter on battery power. GPIO4 uses a candidate 3 or 1.5 divider factor based on ADC range. Disable CELL if the result disagrees. Voltage-based percentages and runtime are estimates. Runtime needs ten minutes and a fall of five points. The 250 ms sampler looks for a sustained voltage step over three samples. RISING and unplug effects are estimates. Load changes can mimic a cable event. A plateau alone never animates an unplug. A full or already charging battery may show no animation. Neither input current nor charge cutoff is software controlled.
 
 AUTO dims in sleep, while worn and after absence. ECO limits brightness and frame rate and spaces out account sync. FULL keeps normal performance except for low battery. Use LOCK for pocket mode and swipe up twice to unlock. Select LOCK → STANDBY → STANDBY for a 6.36-second nev :3 farewell at startup speed followed by timed light sleep. Hold the screen for two seconds to reboot. The radar and touch controller remain powered. This is not a battery disconnect.
 

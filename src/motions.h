@@ -2,7 +2,7 @@
 #include <stdint.h>
 
 // Kleine Bewegungsabläufe statt Videobildern. Die ersten sechs laufen auch im Leerlauf; Stargaze bis Lighthouse sind lange Leerlauf-Szenen (10-30 s).
-enum class Motion : uint8_t { Wonder, Track, Shy, Roll, Nod, Peek, Excited, Nuzzle, Sad, Anxious, Shiver, Startle, Purr, Melt, ChinLift, Nestle, Tickle, Soothe, Boop, Inspect, SideEye, Glare, Sulky, Dodge, Skip, Rattle, Unsure, Float, Dangle, Invert, HangPeek, Lift, Hello, Land, Settle, Firefly, Drift, Listen, Recall, Doze, Horizon, Sneak, Breathe, Spark, Recharge, Spent, Yoohoo, Hiccup, Sneeze, Snow, Ghost, Fireworks, Valentine, Orbit, Hide, Daydream, Surprise, Stretch, Knock, Thinking, Suspicious, MeltAway, Peekaboo, Midnight, Stargaze, Wanderlust, DeepThought, SleepyBlinks, Patrol, Metronome, WatchBird, Hum, LazyRoll, Fidget, Dreamy, SpiderWatch, Zen, Lighthouse, Count };
+enum class Motion : uint8_t { Wonder, Track, Shy, Roll, Nod, Peek, Excited, Nuzzle, Sad, Anxious, Shiver, Startle, Purr, Melt, ChinLift, Nestle, Tickle, Soothe, Boop, Inspect, SideEye, Glare, Sulky, Dodge, Skip, Rattle, Unsure, Float, Dangle, Invert, HangPeek, Lift, Hello, Land, Settle, Firefly, Drift, Listen, Recall, Doze, Horizon, Sneak, Breathe, Spark, Recharge, Spent, Yoohoo, Hiccup, Sneeze, Snow, Ghost, Fireworks, Valentine, Orbit, Hide, Daydream, Surprise, Stretch, Knock, Thinking, Suspicious, MeltAway, Peekaboo, Midnight, Stargaze, Wanderlust, DeepThought, SleepyBlinks, Patrol, Metronome, WatchBird, Hum, LazyRoll, Fidget, Dreamy, SpiderWatch, Zen, Lighthouse, PowerRush, ChargeSip, CableTug, ReleaseHop, Count };
 struct Pose { float x=0, y=0, scale=1, upper=0, lower=0; };
 namespace animation {
   struct Key { uint16_t ms; int8_t x, y; uint8_t scale, upper, lower; };
@@ -172,6 +172,10 @@ inline bool sampleMotion(Motion id, float seconds, Pose &pose) {
   static const Key SpiderWatch[] = {{0,0,0,100,0,0},{500,30,-45,98,0,0},{1200,30,-62,94,0,0},{2800,30,-62,94,0,0},{3400,36,-85,86,0,0},{4600,36,-85,86,0,0},{7500,18,-30,92,0,0},{8500,12,-5,92,0,0},{10500,6,20,92,0,0},{12000,0,50,96,8,0},{12800,0,50,96,8,0},{13100,0,-60,62,0,0},{14000,-70,-40,82,0,0},{15000,-70,-40,82,0,0},{16400,0,-20,106,0,6},{17500,0,25,102,15,0},{19000,0,0,100,0,0}};
   static const Key Zen[] = {{0,0,0,100,0,0},{2100,0,-8,106,12,6},{3200,0,-8,106,12,6},{5400,0,10,95,22,0},{7500,0,-8,106,12,6},{8600,0,-8,106,12,6},{10800,0,10,95,22,0},{11200,0,10,95,45,0},{11700,0,10,95,22,0},{13800,0,-8,106,12,6},{14900,0,-8,106,12,6},{17100,0,10,95,22,0},{19200,0,-8,106,12,6},{20300,0,-8,106,12,6},{22500,0,10,95,22,0},{24600,0,-8,106,12,6},{25700,0,-8,106,12,6},{27900,0,10,95,22,0},{29099,0,0,100,0,0}};
   static const Key Lighthouse[] = {{0,0,0,100,0,0},{600,-92,-2,88,10,0},{2700,-92,-2,88,10,0},{3250,92,-2,88,10,0},{5350,92,-2,88,10,0},{5899,-92,-2,88,10,0},{8000,-92,-2,88,10,0},{8550,92,-2,88,10,0},{10650,92,-2,88,10,0},{11200,-92,-2,88,10,0},{13300,-92,-2,88,10,0},{13850,92,-2,88,10,0},{15950,92,-2,88,10,0},{17000,0,0,100,0,0}};
+  static const Key PowerRush[] = {{0,0,0,100,0,0},{220,0,85,65,21,0},{490,0,-88,125,0,12},{760,30,-32,96,0,0},{985,-30,-24,116,0,26},{1530,0,-18,107,0,18},{2010,0,0,100,0,0}};
+  static const Key ChargeSip[] = {{0,0,0,100,0,0},{380,0,75,90,25,0},{710,0,60,74,40,0},{880,0,-30,112,0,18},{1230,0,64,88,21,0},{1490,0,-61,126,0,31},{1960,0,-12,110,0,27},{2440,0,0,100,0,0}};
+  static const Key CableTug[] = {{0,0,0,100,0,0},{165,0,95,71,0,0},{460,0,74,93,26,0},{690,58,50,82,9,0},{1130,-55,31,96,31,0},{1590,0,20,110,33,0},{2070,0,0,100,0,0}};
+  static const Key ReleaseHop[] = {{0,0,0,100,0,0},{160,0,-92,78,0,0},{410,0,64,112,14,0},{680,-23,-38,94,0,12},{980,17,5,112,0,25},{1370,0,0,104,0,18},{1850,0,0,100,0,0}};
   static const Clip clips[] = {
     {Wonder, sizeof(Wonder) / sizeof(Key)},
     {Track, sizeof(Track) / sizeof(Key)},
@@ -251,6 +255,10 @@ inline bool sampleMotion(Motion id, float seconds, Pose &pose) {
     {SpiderWatch,sizeof(SpiderWatch)/sizeof(Key)},
     {Zen,sizeof(Zen)/sizeof(Key)},
     {Lighthouse,sizeof(Lighthouse)/sizeof(Key)},
+    {PowerRush,sizeof(PowerRush)/sizeof(Key)},
+    {ChargeSip,sizeof(ChargeSip)/sizeof(Key)},
+    {CableTug,sizeof(CableTug)/sizeof(Key)},
+    {ReleaseHop,sizeof(ReleaseHop)/sizeof(Key)},
 
   };
   static_assert(sizeof(clips)/sizeof(Clip)==(unsigned)Motion::Count,"Missing clip");

@@ -21,6 +21,17 @@ int main(){
  for(int i=1;i<=7;i++)report(2700+i*200,60);
  assert(r.trend==1&&r.visits==2);
  report(4300,0);report(4500,60);assert(r.nearby&&r.cm>0);
+ assert(o.cell==1);
+ CellSense fast;
+ for(int i=1;i<=8;i++)fast.sample(3780,i*250);
+ fast.sample(4090,2250);fast.sample(3780,2500);assert(!fast.charging);
+ for(int i=11;i<=13;i++)fast.sample(3910,i*250);
+ assert(fast.charging);
+ for(int i=14;i<=21;i++)fast.sample(3910,i*250);
+ fast.sample(3750,5500);fast.sample(3910,5750);assert(fast.charging);
+ for(int i=24;i<=26;i++)fast.sample(3780,i*250);
+ assert(!fast.charging&&fast.unplugged);
+ fast.sample(3780,6750);assert(!fast.unplugged);
  CellSense c;
  for(int i=1;i<=8;i++)c.sample(3800,i*1000);
  assert(c.percent==50&&!c.charging);

@@ -100,6 +100,18 @@ int main(){
     assert(j.update(t+160,1.1f,false,1.1f,0,0,true)==3);
     j.update(t+250,.1f,true);
   }
+  Eye shy(EyeConfig{});shy.react(Motion::Hide);
+  for(int n=0;n<8000;++n)shy.update(.02f);
+  assert(shy.hiding());shy.visit(true);assert(!shy.hiding());
+  shy.react(Motion::Hide);shy.contact();assert(!shy.hiding());
+  shy.memory.bond=.8f;shy.returnHome(3700);assert(shy.mood()==Mood::LOVE);
+  for(int n=0;n<6;n++)shy.circle(1);
+  assert(shy.memory.likes(2));
+  Eye cable(EyeConfig{});Motion a=Motion::Count,b=Motion::Count;
+  for(int n=0;n<8;n++){
+    cable.power(true,false);assert(cable.current()!=a);a=cable.current();
+    cable.unplug();assert(cable.current()!=b);b=cable.current();
+  }
   Eye bench(EyeConfig{});bench.noSleep=true;
   bench.forceSleepy();bench.hide();
   for(int n=0;n<16000;n++){bench.update(.02f);assert(bench.mood()!=Mood::SLEEPY&&bench.mood()!=Mood::SLEEP);}
