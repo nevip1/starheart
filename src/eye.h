@@ -113,6 +113,12 @@ private:
   Pose startPose_;
   Motion motion_ = Motion::Count;
   Motion longLast_[2]={Motion::Count,Motion::Count};
+  // Life layer: spontaneous blinks, micro-saccades, per-play variation.
+  float lidBase_=0,blinkT_=-1,nextBlink_=2.5f,blinkGap_=0;
+  bool blinkTwice_=false;
+  float sacX_=0,sacY_=0,nextSac_=.8f,restX_=0,restY_=0,prevTx_=0,prevTy_=0;
+  float ampX_=1,ampY_=1;
+  void vary();
   float elapsed_ = 0, nextAct_ = 6, scale_ = 1;
   EyeConfig c_;
   Mood st_ = Mood::AWAKE;

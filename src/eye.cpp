@@ -133,6 +133,7 @@ void Eye::setMood(Mood m) {
   motion_ = Motion::Count; nextAct_ = 6;
   waking_ = looking_ = secondLook_ = false;
   glanceIn_ = 1.5f;
+  restX_ = restY_ = 0;
   if (m != Mood::SLEEP) for (auto &z : zs_) z.on = false;
 }
 void Eye::contact(){
@@ -244,10 +245,15 @@ void Eye::respond(Cue cue) {
 void Eye::react(Motion motion) {
   idle_ = 0;
   setMood(Mood::AWAKE);
-  startPose_={gx_,gy_,scale_,lid_,low_};
+  startPose_={gx_,gy_,scale_,lidBase_,low_};
   tempo_=.81f+.25f*personality.energy+.095f*rnd();
   mirror_=rnd()<.5f?-1:1;
   motion_ = motion; elapsed_ = 0;
+  vary();
+}
+void Eye::vary(){
+  // The same clip never plays twice exactly alike.
+  ampX_=.86f+.26f*rnd();ampY_=.86f+.26f*rnd();
 }
 void Eye::tap() {
   Mood was = st_;
@@ -399,13 +405,16 @@ void Eye::update(float dt) {
     else motion_ = personality.choose(Cue::Idle,rnd());
     tempo_=.75f+.34f*personality.energy+.1f*rnd();
     mirror_=rnd()<.5f?-1:1;
-    startPose_={gx_,gy_,scale_,lid_,low_};
+    startPose_={gx_,gy_,scale_,lidBase_,low_};
     elapsed_ = 0;
+    vary();
+    if(rnd()<.35f)blinkT_=0;   // often a blink as a new thought starts
   }
   if (motion_ != Motion::Count) elapsed_ += dt*tempo_;
   bool active = burst || (custom_?pack.sample(elapsed_,pose):sampleMotion(motion_, elapsed_, pose));
   if(active&&!burst) {
     pose.x*=mirror_;
+    if(!custom_){pose.x=fmaxf(-1,fminf(1,pose.x*ampX_));pose.y=fmaxf(-1,fminf(1,pose.y*ampY_));}
     float u=clamp01(elapsed_/.135f);u=u*u*(3-2*u);
     auto mix=[u](float a,float b){return a+(b-a)*u;};
     pose={mix(startPose_.x,pose.x),mix(startPose_.y,pose.y),mix(startPose_.scale,pose.scale),
@@ -472,7 +481,8 @@ void Eye::update(float dt) {
         secondLook_ = false; glanceIn_ = .45f + rnd() * .45f;
       } else if (looking_) {
         looking_ = false;
-        tx_ = ty_ = 0; glanceIn_ = 2 + rnd() * 3;
+        restX_=(rnd()-.5f)*.34f; restY_=(rnd()-.5f)*.22f;
+        tx_ = restX_; ty_ = restY_; glanceIn_ = 1.6f + rnd() * 3.2f;
       } else {
         looking_ = true;
         tx_ = (rnd() < .5f ? -1 : 1) * (.64f + .3f * rnd());
@@ -480,7 +490,7 @@ void Eye::update(float dt) {
         secondLook_ = rnd() < .12f+.45f*personality.curiosity; glanceIn_ = .55f + rnd() * .8f;
       }
     } else if (!looking_) {
-      tx_ = ty_ = 0;
+      tx_ = restX_; ty_ = restY_;
     }
   } else if (st_ == Mood::LOVE) {
     tx_ = 0; ty_ = stT_ < .22f ? -.55f : stT_ < .38f ? .18f : 0;
@@ -492,6 +502,20 @@ void Eye::update(float dt) {
   else { tx_ = 0; ty_ = 0; }
   float k = burst ? 22 : active ? 36 : st_ == Mood::DIZZY ? 21 : (tiltOn_ ? 12 : 16);
   if(grump_>0&&!active&&st_==Mood::AWAKE){tx_=.65f*sinf(grump_*3);ty_=.33f;}
+  // Life layer. Eyes never hold perfectly still: tiny jumps every
+  // fraction of a second, a bit livelier when curious or energetic.
+  const bool alive=st_==Mood::AWAKE&&stT_>.6f&&!burst&&woozy_==0&&!tiltOn_&&close_<.3f&&!waking_;
+  if(alive){
+    if((nextSac_-=dt)<=0){
+      float j=.75f+.5f*personality.energy;
+      sacX_=(rnd()-.5f)*.12f*j; sacY_=(rnd()-.5f)*.09f*j;
+      nextSac_=.7f+(2.4f-1.f*personality.curiosity)*rnd();
+    }
+    float jump=fabsf(tx_-prevTx_)+fabsf(ty_-prevTy_);
+    if(jump>.75f&&blinkT_<0&&lidBase_<.4f&&rnd()<.3f)blinkT_=0;
+  }else sacX_=sacY_=0;
+  prevTx_=tx_;prevTy_=ty_;
+  tx_+=sacX_;ty_+=sacY_;
   gx_=pupilX_.step(gx_,tx_,1.65f*k,dt);
   gy_=pupilY_.step(gy_,ty_,1.58f*k,dt);
 
@@ -502,7 +526,25 @@ void Eye::update(float dt) {
   if (active) lidT = pose.upper;
   else if(st_==Mood::AWAKE&&grump_>0)lidT=.42f*rest::curve(grump_);
   if (waking_ && stT_ < .15f) lidT = .53f;
-  lid_ = easeSnap(lid_, lidT, burst ? 19 : waking_ ? 22 : st_ == Mood::SLEEP ? 2.2f : 9, dt);
+  lidBase_ = easeSnap(lidBase_, lidT, burst ? 19 : waking_ ? 22 : st_ == Mood::SLEEP ? 2.2f : 9, dt);
+  // Spontaneous blinks: fast close, short hold, slower open; sometimes twice.
+  if(blinkGap_>0&&(blinkGap_-=dt)<=0){blinkGap_=0;blinkT_=0;}
+  if(alive&&blinkT_<0&&blinkGap_<=0&&(nextBlink_-=dt)<=0)blinkT_=0;
+  float blink=0;
+  if(blinkT_>=0){
+    if(!alive||lidBase_>.6f||wink_>0){blinkT_=-1;blinkGap_=0;}
+    else{
+      blinkT_+=dt;
+      float b=blinkT_<.07f?blinkT_/.07f:blinkT_<.1f?1:1-(blinkT_-.1f)/.16f;
+      b=fmaxf(0,fminf(1,b));blink=b*b*(3-2*b);
+      if(blinkT_>=.26f){
+        blinkT_=-1;blink=0;
+        if(!blinkTwice_&&rnd()<.18f){blinkTwice_=true;blinkGap_=.11f;}
+        else{blinkTwice_=false;nextBlink_=1.8f+5.5f*rnd()*rnd()+2.4f*personality.energy;}
+      }
+    }
+  }
+  lid_ = lidBase_ + (.97f-lidBase_)*blink;
   low_ = easeSnap(low_, st_ == Mood::LOVE ? .38f : pose.lower, burst ? 18 : 10, dt);
   // Die Hülle folgt den Pupillen mit etwas Verzögerung.
   followX_ = outerX_.step(followX_,gx_,20,dt);
