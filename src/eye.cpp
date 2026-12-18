@@ -113,7 +113,7 @@ static inline uint32_t hmix(uint32_t h, float v, float q) {
 }
 uint32_t Eye::visualKey() const {
   uint32_t h = outlineKey();
-  h = hmix(h, scale_, 8192);
+  h = hmix(h, scale_, 8192); h = hmix(h, pupil_, 8192);
   h = hmix(h, gx_, 8192); h = hmix(h, gy_, 8192);
   h = hmix(h, lid_, 8192); h = hmix(h, low_, 8192); h = hmix(h, heart_, 8192);
   h = hmix(h, dz_, 8192); h = hmix(h, mad_, 8192); h = hmix(h, (float)st_, 1);
@@ -153,6 +153,9 @@ void Eye::contact(){
   if(hiding())react(Motion::Peekaboo);
   bool elapsed=memory.record(clock);
   if(elapsed||away_>=10800)reunion_=true;
+  // Untouched for a while but still awake: he was lost in his own world
+  // and does a double take when you reach for him.
+  if(st_==Mood::AWAKE&&quiet_>=70&&!reunion_&&!hiding())notice_=8;
   away_=quiet_=0;asked_=false;
 }
 void Eye::stir(){
@@ -260,7 +263,10 @@ void Eye::respond(Cue cue) {
   Motion choice=personality.choose(cue,rnd());
   if(cue==Cue::Double)choice=Motion::Knock;
   if(cue==Cue::Lift&&rnd()<.5f)choice=Motion::Surprise;
-  if((cue==Cue::Pet||cue==Cue::Poke)&&personality.trust>.65f&&
+  bool touch=cue==Cue::Poke||cue==Cue::Pet||cue==Cue::Hold||cue==Cue::Double||cue==Cue::Lift;
+  if(touch&&motion_==Motion::Notice&&st_==Mood::AWAKE)return;   // let the double take finish
+  if(touch&&notice_>0){choice=Motion::Notice;notice_=0;}
+  if(choice!=Motion::Notice&&(cue==Cue::Pet||cue==Cue::Poke)&&personality.trust>.65f&&
       personality.irritation<.1f&&rnd()<.17f&&st_!=Mood::LOVE){tap();protect_=1;return;}
   react(choice);
   protect_=sensor?.8f:1.2f;
@@ -271,7 +277,7 @@ void Eye::react(Motion motion) {
   startPose_={gx_,gy_,scale_,lid_,low_};
   tempo_=.81f+.25f*personality.energy+.095f*rnd();
   mirror_=rnd()<.5f?-1:1;
-  motion_ = motion; elapsed_ = 0;
+  motion_ = motion; elapsed_ = 0; idlePlay_ = false;
   vary();
 }
 void Eye::vary(){
@@ -398,9 +404,35 @@ void Eye::update(float dt) {
   if (st_ == Mood::MAD && stT_ > 2.6f) setMood(Mood::AWAKE);
 
   // Leerlauf unterbricht weder Eingaben noch das Einschlafen.
+  // Boredom builds while nobody touches him; it fades the moment you do.
+  // It ramps up faster with a short sleep timer, so he still gets restless before dozing off.
+  float ramp=noSleep?150.f:fmaxf(50.f,fminf(150.f,c_.sleepAfter_s-50.f));
+  bored_=clamp01((quiet_-40)/ramp)*(clock.night()?.4f:1.f);
+  if(notice_>0){
+    notice_=fmaxf(0,notice_-dt);
+    // Not answered by a tap: once petting or the touch reaction is over.
+    if(notice_>0&&notice_<7.2f&&st_==Mood::AWAKE&&petLevel_<.05f&&!tiltOn_&&
+       (motion_==Motion::Count||idlePlay_)){notice_=0;react(Motion::Notice);}
+  }
   if (st_ == Mood::AWAKE && !tiltOn_ && motion_ == Motion::Count && (nextAct_ -= dt) <= 0) {
     custom_=false;
     Motion holiday=clock.holiday();
+    // Pick the tempo first so a scene is only chosen if it can finish,
+    // at that tempo, before he falls asleep.
+    const float tempo=.75f+.34f*personality.energy+.1f*rnd()+.15f*bored_;
+    auto fits=[&](Motion m){return noSleep||motionSeconds(m)/tempo+2<c_.sleepAfter_s-idle_;};
+    auto pickFrom=[&](const Motion *list,unsigned n,Motion *last){
+      unsigned start=unsigned(rnd()*n)%n;
+      for(int strict=1;strict>=0;--strict)
+        for(unsigned j=0;j<n;++j){
+          Motion m=list[(start+j)%n];
+          if(strict&&(m==last[0]||m==last[1]))continue;
+          if(!fits(m))continue;
+          last[1]=last[0];last[0]=m;return m;
+        }
+      return Motion::Count;
+    };
+    Motion chosen=Motion::Count;
     if(asked_&&near_&&quiet_>65&&memory.bond>.55f&&!clock.night()&&rnd()<.38f){
       motion_=Motion::Sulky;quiet_=0;
     }else if(holiday!=Motion::Count&&memory.lastEvent!=unsigned(clock.date())&&!clock.night()){
@@ -409,34 +441,37 @@ void Eye::update(float dt) {
       motion_=memory.bond>.48f?Motion::Nuzzle:Motion::Yoohoo;asked_=true;
     }else if(rare_<=0&&!clock.night()){
       motion_=rnd()<.5f?Motion::Hiccup:Motion::Sneeze;rare_=90+210*rnd();
+    }else if(bored_>.3f&&rnd()<.6f*bored_&&[&]{
+      // Bored: sillier, restless, trying to get your attention.
+      static const Motion silly[]={Motion::Sigh,Motion::LookForYou,Motion::Knock,Motion::Fidget,
+        Motion::Metronome,Motion::Roll,Motion::Peekaboo,Motion::Skip};
+      return (chosen=pickFrom(silly,sizeof(silly)/sizeof(silly[0]),boredLast_))!=Motion::Count;}()){
+      motion_=chosen;
     }else if(pack.count&&rnd()<.24f){custom_=true;motion_=Motion::Track;}
     else if(personality.charging&&rnd()<.4f)motion_=personality.energy>.72f?Motion::Spark:Motion::Recharge;
     else if(clock.night()&&rnd()<.5f)motion_=Motion::Doze;
     else if(clock.valid()&&memory.hours[clock.hour]>=4&&rnd()<.35f)motion_=Motion::Listen;
-    else if(rnd()<.5f&&(noSleep||c_.sleepAfter_s-idle_>34)){
+    else if(rnd()<.5f&&[&]{
       // Long scenes (10-30 s): nobody watches around the clock, so give
       // the idle time real stretches of life. Never repeat the last two.
       static const Motion longs[]={Motion::Stargaze,Motion::Wanderlust,Motion::DeepThought,Motion::SleepyBlinks,
         Motion::Patrol,Motion::Metronome,Motion::WatchBird,Motion::Hum,Motion::LazyRoll,Motion::Fidget,
         Motion::Dreamy,Motion::SpiderWatch,Motion::Zen,Motion::Lighthouse};
-      const unsigned n=sizeof(longs)/sizeof(longs[0]);
-      unsigned pick=unsigned(rnd()*n)%n;
-      for(unsigned j=0;j<n&&(longs[pick]==longLast_[0]||longs[pick]==longLast_[1]);++j)pick=(pick+1)%n;
-      if(personality.energy<.28f&&rnd()<.3f){
-        for(Motion calm:{Motion::Zen,Motion::SleepyBlinks,Motion::Dreamy})
-          if(calm!=longLast_[0]&&calm!=longLast_[1]){pick=unsigned(calm)-unsigned(Motion::Stargaze);break;}
-      }
-      motion_=longs[pick];longLast_[1]=longLast_[0];longLast_[0]=motion_;
+      static const Motion calm[]={Motion::Zen,Motion::SleepyBlinks,Motion::Dreamy};
+      if(personality.energy<.28f&&rnd()<.3f)chosen=pickFrom(calm,3,longLast_);
+      if(chosen==Motion::Count)chosen=pickFrom(longs,sizeof(longs)/sizeof(longs[0]),longLast_);
+      return chosen!=Motion::Count;}()){
+      motion_=chosen;
     }else if(rnd()<.42f){
       static const Motion plays[]={Motion::Hide,Motion::Daydream,Motion::Surprise,Motion::Stretch,
         Motion::Thinking,Motion::Suspicious,Motion::MeltAway,Motion::Peekaboo};
       motion_=plays[unsigned(rnd()*8)];
     }else if(memory.bond<.12f&&rnd()<.28f)motion_=Motion::Shy;
     else motion_ = personality.choose(Cue::Idle,rnd());
-    tempo_=.75f+.34f*personality.energy+.1f*rnd();
+    tempo_=tempo;
     mirror_=rnd()<.5f?-1:1;
     startPose_={gx_,gy_,scale_,lid_,low_};
-    elapsed_ = 0;
+    elapsed_ = 0; idlePlay_ = true;
     vary();
   }
   if (motion_ != Motion::Count) elapsed_ += dt*tempo_;
@@ -479,7 +514,7 @@ void Eye::update(float dt) {
   }
   if (!active && motion_ != Motion::Count) {
     motion_ = Motion::Count;custom_=false;
-    nextAct_ = 3.5f+4*(1-personality.curiosity)+rnd()*4;
+    nextAct_ = (3.5f+4*(1-personality.curiosity)+rnd()*4)*(1-.45f*bored_);
     looking_ = secondLook_ = false;
     glanceIn_ = 1.6f;
   }
@@ -494,6 +529,20 @@ void Eye::update(float dt) {
   // Breathing: a soft swell, slightly longer on the way out.
   float inhale=sinf(breath_)+.22f*sinf(2*breath_-.6f);
   scale_ = easeSnap(scale_, pose.scale*(1+.017f*life_*inhale), 32, dt);
+  // Pupils: slowly wider when curious or happy, narrower when sulky or bored.
+  {
+    float want=1+.09f*clamp01((personality.curiosity-.5f)*2)
+               +.09f*fmaxf(fmaxf(petLevel_,heart_),motion_==Motion::Notice?1.f:0.f)
+               -.15f*clamp01(personality.irritation/.6f)-.05f*bored_;
+    switch(motion_){
+      case Motion::Glare: case Motion::Sulky: case Motion::SideEye: case Motion::Suspicious: want-=.13f;break;
+      case Motion::Wonder: case Motion::Stargaze: case Motion::Excited: case Motion::Surprise:
+      case Motion::Hello: case Motion::Firefly: case Motion::Spark: want+=.1f;break;
+      default:break;
+    }
+    if(st_!=Mood::AWAKE&&st_!=Mood::LOVE)want=1;
+    pupil_=easeSnap(pupil_,fmaxf(.8f,fminf(1.2f,want)),1.8f,dt,.002f);
+  }
 
   // Blick
   if (stT_ >= .72f) waking_ = false;
@@ -674,7 +723,7 @@ void Eye::prepare() {
   p.R = (float)c_.irisRadius;
   p.ix = p.ox + (gx_ * c_.gazeRange + lagX_) * zoom_;
   p.iy = p.oy + .09f*p.ry + (gy_ * c_.gazeRange + lagY_) * zoom_ * (1-.43f*squash_);
-  p.pr = c_.pupilRadius * zoom_ * scale_ * (st_ == Mood::SLEEPY ? 1.15f : 1.0f) * (1 - .2f * mad_);
+  p.pr = c_.pupilRadius * pupil_ * zoom_ * scale_ * (st_ == Mood::SLEEPY ? 1.15f : 1.0f) * (1 - .2f * mad_);
   p.irx = 1.0f / p.rx; p.iry = 1.0f / p.ry;
   float m = 1.5f / fminf(p.rx, p.ry);
   p.eIn2 = (1 - m) * (1 - m); p.eOut2 = (1 + m) * (1 + m);
@@ -932,7 +981,7 @@ uint32_t Eye::shapeKey() const {
 }
 uint32_t Eye::overlayKey() const {
   uint32_t h = outlineKey();
-  h = hmix(h, scale_, 8192);
+  h = hmix(h, scale_, 8192); h = hmix(h, pupil_, 8192);
   h = hmix(h, gx_, 8192); h = hmix(h, gy_, 8192); h = hmix(h, mad_, 8192); h = hmix(h, heart_, 8192); h = hmix(h, dz_, 8192);
   if (dz_ > .05f) h = hmix(h, fmodf(spin_, 2 * PI_F), 8192);
   if (heart_ > .02f) h = hmix(h, sinf(stT_ * 12), 8192);

@@ -2,7 +2,7 @@
 #include <stdint.h>
 
 // Kleine Bewegungsabläufe statt Videobildern. Die ersten sechs laufen auch im Leerlauf; Stargaze bis Lighthouse sind lange Leerlauf-Szenen (10-30 s).
-enum class Motion : uint8_t { Wonder, Track, Shy, Roll, Nod, Peek, Excited, Nuzzle, Sad, Anxious, Shiver, Startle, Purr, Melt, ChinLift, Nestle, Tickle, Soothe, Boop, Inspect, SideEye, Glare, Sulky, Dodge, Skip, Rattle, Unsure, Float, Dangle, Invert, HangPeek, Lift, Hello, Land, Settle, Firefly, Drift, Listen, Recall, Doze, Horizon, Sneak, Breathe, Spark, Recharge, Spent, Yoohoo, Hiccup, Sneeze, Snow, Ghost, Fireworks, Valentine, Orbit, Hide, Daydream, Surprise, Stretch, Knock, Thinking, Suspicious, MeltAway, Peekaboo, Midnight, Stargaze, Wanderlust, DeepThought, SleepyBlinks, Patrol, Metronome, WatchBird, Hum, LazyRoll, Fidget, Dreamy, SpiderWatch, Zen, Lighthouse, PowerRush, ChargeSip, CableTug, ReleaseHop, Count };
+enum class Motion : uint8_t { Wonder, Track, Shy, Roll, Nod, Peek, Excited, Nuzzle, Sad, Anxious, Shiver, Startle, Purr, Melt, ChinLift, Nestle, Tickle, Soothe, Boop, Inspect, SideEye, Glare, Sulky, Dodge, Skip, Rattle, Unsure, Float, Dangle, Invert, HangPeek, Lift, Hello, Land, Settle, Firefly, Drift, Listen, Recall, Doze, Horizon, Sneak, Breathe, Spark, Recharge, Spent, Yoohoo, Hiccup, Sneeze, Snow, Ghost, Fireworks, Valentine, Orbit, Hide, Daydream, Surprise, Stretch, Knock, Thinking, Suspicious, MeltAway, Peekaboo, Midnight, Stargaze, Wanderlust, DeepThought, SleepyBlinks, Patrol, Metronome, WatchBird, Hum, LazyRoll, Fidget, Dreamy, SpiderWatch, Zen, Lighthouse, PowerRush, ChargeSip, CableTug, ReleaseHop, Notice, Sigh, LookForYou, Count };
 struct Pose { float x=0, y=0, scale=1, upper=0, lower=0; };
 namespace animation {
   struct Key { uint16_t ms; int8_t x, y; uint8_t scale, upper, lower; };
@@ -67,7 +67,7 @@ inline bool shakePose(unsigned index, float seconds, Pose &pose) {
 }
 }
 
-inline bool sampleMotion(Motion id, float seconds, Pose &pose) {
+inline const animation::Clip *motionClip(Motion id) {
   using animation::Key;
   using animation::Clip;
   static const Key Wonder[] = {
@@ -176,6 +176,12 @@ inline bool sampleMotion(Motion id, float seconds, Pose &pose) {
   static const Key ChargeSip[] = {{0,0,0,100,0,0},{380,0,75,90,25,0},{710,0,60,74,40,0},{880,0,-30,112,0,18},{1230,0,64,88,21,0},{1490,0,-61,126,0,31},{1960,0,-12,110,0,27},{2440,0,0,100,0,0}};
   static const Key CableTug[] = {{0,0,0,100,0,0},{165,0,95,71,0,0},{460,0,74,93,26,0},{690,58,50,82,9,0},{1130,-55,31,96,31,0},{1590,0,20,110,33,0},{2070,0,0,100,0,0}};
   static const Key ReleaseHop[] = {{0,0,0,100,0,0},{160,0,-92,78,0,0},{410,0,64,112,14,0},{680,-23,-38,94,0,12},{980,17,5,112,0,25},{1370,0,0,104,0,18},{1850,0,0,100,0,0}};
+  // Double take after a quiet stretch: absorbed elsewhere, then "oh, it's you!".
+  static const Key Notice[] = {{0,0,0,100,0,0},{250,-70,25,96,22,0},{700,-72,27,96,22,0},{790,-30,0,100,10,0},{880,0,-10,92,0,0},{1000,0,-10,92,0,0},{1150,0,-28,126,0,0},{1330,0,-10,110,0,22},{1500,0,-30,120,0,18},{1680,0,-12,110,0,24},{2150,0,0,100,0,0}};
+  // Bored: eyes up, a long exhale, a glance off to the side.
+  static const Key Sigh[] = {{0,0,0,100,0,0},{450,20,-70,106,0,0},{900,-30,-82,108,0,0},{1500,-50,30,96,38,0},{2300,-45,40,94,44,0},{2700,40,35,96,40,0},{3300,42,30,98,36,0},{3900,0,0,100,0,0}};
+  // Bored: peers past both edges of the screen, then stares out: "hello??"
+  static const Key LookForYou[] = {{0,0,0,100,0,0},{350,-95,0,92,24,0},{1100,-96,-10,90,26,0},{1350,-80,10,92,20,0},{1700,95,0,92,24,0},{2450,96,-10,90,26,0},{2700,0,-15,100,0,0},{2900,0,-20,118,0,0},{3500,0,-20,118,0,0},{3650,0,-45,122,0,10},{3800,0,-15,114,0,4},{3950,0,-45,122,0,10},{4100,0,-15,114,0,4},{4600,0,0,100,0,0}};
   static const Clip clips[] = {
     {Wonder, sizeof(Wonder) / sizeof(Key)},
     {Track, sizeof(Track) / sizeof(Key)},
@@ -259,9 +265,21 @@ inline bool sampleMotion(Motion id, float seconds, Pose &pose) {
     {ChargeSip,sizeof(ChargeSip)/sizeof(Key)},
     {CableTug,sizeof(CableTug)/sizeof(Key)},
     {ReleaseHop,sizeof(ReleaseHop)/sizeof(Key)},
+    {Notice,sizeof(Notice)/sizeof(Key)},
+    {Sigh,sizeof(Sigh)/sizeof(Key)},
+    {LookForYou,sizeof(LookForYou)/sizeof(Key)},
 
   };
   static_assert(sizeof(clips)/sizeof(Clip)==(unsigned)Motion::Count,"Missing clip");
-  if ((unsigned)id >= (unsigned)Motion::Count) return false;
-  return animation::sample(clips[(unsigned)id],seconds,pose);
+  if ((unsigned)id >= (unsigned)Motion::Count) return nullptr;
+  return &clips[(unsigned)id];
+}
+inline bool sampleMotion(Motion id, float seconds, Pose &pose) {
+  const animation::Clip *clip = motionClip(id);
+  return clip && animation::sample(*clip, seconds, pose);
+}
+// Length of a clip in seconds at normal tempo.
+inline float motionSeconds(Motion id) {
+  const animation::Clip *clip = motionClip(id);
+  return clip ? clip->keys[clip->size-1].ms * .001f : 0;
 }

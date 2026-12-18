@@ -122,6 +122,9 @@ private:
   float gravX_=0,gravY_=0,driftAimX_=0,driftAimY_=0,hideTime_=0;
   float life_=0,lifeT_=0,breath_=0,restX_=0,restY_=0;
   float ampX_=1,ampY_=1;
+  float notice_=0,bored_=0,pupil_=1;
+  bool idlePlay_=false;
+  Motion boredLast_[2]={Motion::Count,Motion::Count};
   void vary();
   float elapsed_ = 0, nextAct_ = 6, scale_ = 1;
   EyeConfig c_;
