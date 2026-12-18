@@ -402,15 +402,13 @@ static void openMenu() {
   disp::setBrightness(CFG.brightness);
   resetFace();
 }
-// Reverse the procedural intro. Keep the cat readable after the faster flight.
+// Reverse the procedural intro. Use the same clock as startup.
 static void farewell() {
   if(!ui::beginBoot(esp_random()%4))return;
   const uint32_t start=millis();
   bool first=true;
   for(;;){
-    uint32_t t=millis()-start;
-    constexpr uint32_t flight=BootIntro::Duration-BootIntro::Launch;
-    uint32_t progress=t<flight/3?t*3:flight+(t-flight/3)*2;
+    const uint32_t progress=millis()-start;
     if(progress>=BootIntro::Duration)break;
     Rect area;
     if(!ui::bootFrame(BootIntro::Duration-1-progress,area))break;
