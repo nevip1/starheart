@@ -100,6 +100,10 @@ int main(){
     assert(j.update(t+160,1.1f,false,1.1f,0,0,true)==3);
     j.update(t+250,.1f,true);
   }
+  Eye bench(EyeConfig{});bench.noSleep=true;
+  bench.forceSleepy();bench.hide();
+  for(int n=0;n<16000;n++){bench.update(.02f);assert(bench.mood()!=Mood::SLEEPY&&bench.mood()!=Mood::SLEEP);}
+  bench.noSleep=false;bench.forceSleepy();assert(bench.mood()==Mood::SLEEPY);
   Eye nap(EyeConfig{});
   unsigned style=9, dream=9;
   for(int n=0;n<8;n++){

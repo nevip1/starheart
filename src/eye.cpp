@@ -124,6 +124,7 @@ uint32_t Eye::visualKey() const {
 }
 
 void Eye::setMood(Mood m) {
+  if(noSleep && (m==Mood::SLEEPY||m==Mood::SLEEP))return;
   peek_=0;st_ = m; stT_ = 0;custom_=false;winkTime_=0;
   if(m==Mood::SLEEP)grump_=0;
   dream_=rest::Dream{};dreamT_=5;
@@ -355,7 +356,7 @@ void Eye::update(float dt) {
     woozy_=fmaxf(0,woozy_-dt*.32f);
     idle_+=dt;
   }
-  if (st_ == Mood::AWAKE && idle_ > c_.sleepAfter_s) setMood(Mood::SLEEPY);
+  if (!noSleep && st_ == Mood::AWAKE && idle_ > c_.sleepAfter_s) setMood(Mood::SLEEPY);
   if (st_ == Mood::SLEEPY && stT_ >= 8) setMood(Mood::SLEEP);
   if (st_ == Mood::LOVE && stT_ > 2.4f) setMood(Mood::AWAKE);
   if (st_ == Mood::DIZZY && stT_ > 2.8f) { setMood(Mood::MAD); madSide_ = rnd() < .5f ? -1.f : 1.f; }

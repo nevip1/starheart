@@ -1,6 +1,8 @@
-# Starheart build 9 · Kobra S1 case v0.14
+# Starheart build 10 · Kobra S1 case v0.14
 
 ## DEV
+
+NO SLEEP keeps the face awake for bench tests until disabled, rebooted or a low cell is detected. Manual lock and standby still work. Enable cell sensing for low battery detection. Power profiles still apply.
 
 LIVE MOTION shows IMU and touch health. RADAR AND CELL shows packet age, signal history and millivolts. SD CLIPS scans the card. Back returns to DEV.
 

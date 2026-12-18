@@ -49,5 +49,6 @@ extern EnergyOptions energy;
 extern RadarSense radar;
 extern CellSense cell;
 extern bool worn;
+extern bool noSleep;
 void refreshEnergy();
 }

@@ -61,9 +61,11 @@ int main(int argc,char** argv){
   // CLIPS page.
   swipeLeft();paint("wrap");assert(ui::settings.color==3);
   // Every entry of the hub leads somewhere and BOOT-style cycling wraps around.
+  fresh();tap(40,230);tap(160,230);assert(ui::noSleep);paint("nosleep");
+  fresh();assert(ui::noSleep);tap(40,230);tap(160,230);assert(!ui::noSleep);
   fresh();tap(40,230);paint("dev");tap(160,80);assert(ui::dashboard());paint("live");
-  tap(160,290);tap(160,210);paint("clips");swipeLeft();tap(70,290);
-  tap(160,150);paint("hardware");tap(160,226);assert(ui::energy.cell);
+  tap(160,290);tap(160,175);paint("clips");swipeLeft();tap(70,290);
+  tap(160,120);paint("hardware");tap(160,226);assert(ui::energy.cell);
   tap(160,290);tap(160,290);tap(160,230);paint("lock");
   tap(235,210);paint("standby");assert(ui::takeRequest()==ui::Request::None);
   tap(155,215);assert(ui::takeRequest()==ui::Request::Off);
@@ -75,7 +77,7 @@ int main(int argc,char** argv){
   cloud::scr.update=8;tap(220,154);paint("update");
   tap(160,210);assert(!cloud::approved);paint("approve");
   tap(160,210);assert(cloud::approved==8);cloud::scr.update=0;
-  fresh();tap(40,230);tap(160,210);paint("clips2");
+  fresh();tap(40,230);tap(160,175);paint("clips2");
   // Wi-Fi setup (QR, second QR, manual) and account pairing (QR, big code).
   {auto keep=cloud::scr;
    fresh();tap(230,150);

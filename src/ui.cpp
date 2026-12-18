@@ -46,9 +46,10 @@ static EnergyOptions savedEnergy;
 RadarSense radar;
 CellSense cell;
 bool worn=false;
+bool noSleep=false; // Session only. Never write a bench test to NVS.
 static bool radarTab=false;
 static int confirmBuild=0;
-void refreshEnergy(){if(inMenu&&(view==View::Hardware||view==View::Power||view==View::Home))redraw=true;}
+void refreshEnergy(){if(inMenu&&(view==View::Dev||view==View::Hardware||view==View::Power||view==View::Home))redraw=true;}
 static Request request=Request::None;
 static unsigned preferred=5;
 static float axis[3],spin;
@@ -323,9 +324,10 @@ bool gesture(int x,int y,int endX,int endY) {
     }else if(view==View::Dev){
       if(y>=258)view=View::Home;
       else if(x>=18&&x<302){
-        if(y>=54&&y<112)view=View::Live;
-        if(y>=120&&y<178)view=View::Hardware;
-        if(y>=186&&y<244){view=View::Detail;focus(9);}
+        if(y>=44&&y<92)view=View::Live;
+        if(y>=98&&y<146)view=View::Hardware;
+        if(y>=152&&y<200){view=View::Detail;focus(9);}
+        if(y>=206&&y<254&&!cell.low)noSleep=!noSleep;
       }
     }else if(view==View::Hardware){
       if(y>=258)view=View::Dev;
@@ -763,9 +765,10 @@ void paintMenu() {
   clear();redraw=false;
   if(view==View::Dev){
     textAt(160,26,"DEV",Blue,3);
-    button(18,54,284,58,"LIVE MOTION",Blue,false);
-    button(18,120,284,58,"RADAR AND CELL",Green,false);
-    button(18,186,284,58,"SD CLIPS",0xFCF4,false);
+    button(18,44,284,48,"LIVE MOTION",Blue,false);
+    button(18,98,284,48,"RADAR AND CELL",Green,false);
+    button(18,152,284,48,"SD CLIPS",0xFCF4,false);
+    button(18,206,284,48,cell.low?"LOW CELL":noSleep?"NO SLEEP ON":"NO SLEEP OFF",cell.low?Quiet:noSleep?Green:Blue,noSleep);
     backButton(262,54,"BACK");return;
   }
   if(view==View::Hardware){

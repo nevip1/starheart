@@ -49,6 +49,7 @@ public:
   void shake(float strength=.45f);                  // geschüttelt -> eine von drei Reaktionen
   void poke();                   // irgendeine Bewegung/Berührung: weckt auf
   void driveShake(float strength);
+  bool noSleep=false;
   void forceSleepy();
   void hide(){setMood(Mood::SLEEP);}
   void dreamNow();

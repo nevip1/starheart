@@ -908,6 +908,8 @@ void loop() {
   static uint32_t sleepSince = 0; static bool screenOff = false;
 
   if(!standbyMode)senseHardware(millis());
+  if(ui::cell.low)ui::noSleep=false;
+  eye.noSleep=ui::noSleep;
   uint32_t now = micros();
   float dt = (now - last) / 1e6f; last = now;
   if (dt > 0.08f) dt = 0.08f;
