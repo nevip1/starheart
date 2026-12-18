@@ -321,14 +321,20 @@ private:
   // Advancing the ball incrementally costs the same after a minute of waiting.
   Ball moving;
   uint32_t simulated=0,flightMs=0,delayMs=0;
-  bool loading=false,released=false,waiting=false;
+  bool reverse=false,loading=false,released=false,waiting=false;
 public:
+  bool shutdownFrame(unsigned progress,Rect &dirty,void (*send)(const Rect&)=nullptr){
+    if(progress>=Duration)return false;
+    if(!reverse){reverse=true;bloom=Full;}
+    return loadingFrame(Duration-1-progress,true,dirty,send);
+  }
   bool loadingFrame(uint32_t elapsed,bool ready,Rect &dirty,void (*send)(const Rect&)=nullptr) {
     loading=true;
     clockMs=elapsed;
     // Stretch capture and opening by 50%, keeping the original farewell.
     constexpr unsigned tail=(Duration-Catch)*3/2;
-    const unsigned gate=first?Catch+Extra:10000-tail;
+    const unsigned gate=first?Catch+Extra:(reverse?Duration:10000)-tail;
+    if(reverse)released=elapsed>=gate;
     if(!released&&elapsed>=gate){
       if(!ready)waiting=true;
       if(waiting)delayMs=elapsed-gate;
@@ -342,6 +348,8 @@ public:
     else if(timeline>=flightStart)timeline=start+(timeline-flightStart)*(Catch-Launch)/(gate-flightStart);
     else if(timeline>=start-150)timeline=timeline<flightStart-150?start-150:timeline-pause;
     flightMs=elapsed<flightStart?0:(released?gate+delayMs:elapsed)-flightStart;
+    // Reverse playback seeks from the launch state, with no sensor wait.
+    if(reverse&&flightMs<simulated){moving=bounce(0,variant);simulated=0;}
     int prior=last;
     if(!frame(timeline,dirty))return false;
     if(last==prior)return true;
@@ -367,11 +375,12 @@ public:
     };
     // Update only the two arcs crossing each band. Skip the filled interior.
     if(old!=bloom){
+      float outerRadius=fmaxf(old,bloom),innerRadius=fminf(old,bloom);
       for(int y=0;y<466;y+=32){
         int end=y+31<466?y+31:465;
         float nearY=fmaxf(0,fmaxf(y-C,C-end)),farY=fmaxf(C-y,end-C);
-        if(nearY>=bloom||reach(old,farY)>Origin+1)continue;
-        float outer=reach(bloom,nearY)+1,inner=reach(old,farY)-1;
+        if(nearY>=outerRadius||reach(innerRadius,farY)>Origin+1)continue;
+        float outer=reach(outerRadius,nearY)+1,inner=reach(innerRadius,farY)-1;
         auto band=[&](float l,float r){
           if(l<=465&&r>=0)emit({int16_t(fmaxf(0,l)),int16_t(y),int16_t(fminf(465,ceilf(r))),int16_t(end)});
         };
@@ -379,13 +388,14 @@ public:
         else {band(Origin-outer,Origin-inner);band(Origin+inner,Origin+outer);}
       }
     }
+    if(reverse&&rows>oldRows)emit({0,int16_t(oldRows),465,int16_t(rows-1)});
     if(rows<oldRows)emit({0,int16_t(rows),465,int16_t(oldRows-1)});
     return true;
   }
   void reset(const EyeConfig &config=EyeConfig{},unsigned path=0,bool welcome=false) {
     first=welcome;sky=false;
     variant=path%4;
-    loading=released=waiting=false;simulated=flightMs=delayMs=0;
+    reverse=loading=released=waiting=false;simulated=flightMs=delayMs=0;
     whiteRows=0;bloom=0;
     moving=bounce(0,variant);
     cfg=config; previous={0,0,-1,-1}; last=-1;

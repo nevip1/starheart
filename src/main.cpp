@@ -444,7 +444,7 @@ static void openMenu() {
   disp::setBrightness(CFG.brightness);
   resetFace();
 }
-// Reverse the procedural intro. Use the same clock as startup.
+// Reverse the intro with a shorter flight and no hardware gate.
 static void farewell() {
   if(!ui::beginBoot(esp_random()%4))return;
   const uint32_t start=millis();
@@ -453,7 +453,7 @@ static void farewell() {
     const uint32_t progress=millis()-start;
     if(progress>=BootIntro::Duration)break;
     Rect area;
-    if(!ui::bootFrame(BootIntro::Duration-1-progress,area))break;
+    if(!ui::shutdownFrame(progress,area,drawRect))break;
     if(first){area=unite(area,Rect{73,73,392,392});first=false;}
     if(!area.empty())drawRect(area);
     delay(1);

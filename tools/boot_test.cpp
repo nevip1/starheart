@@ -90,6 +90,15 @@ int main() {
     assert(line[0]==0); // No white backdrop after late hardware readiness.
     assert(!pending.loadingFrame(finish,true,r));
   }
+  BootIntro off; off.reset(EyeConfig{},variant);
+  for(unsigned ms=0;ms<BootIntro::Duration;ms+=17){
+    assert(off.shutdownFrame(ms,r));
+    uint16_t edge[466];
+    off.renderRow(232,0,465,edge,1);
+    if(ms<1100||ms>4200)assert(!edge[20]&&!edge[445]);
+    if(ms>1900&&ms<3300)assert(edge[20]==0xffff||edge[445]==0xffff);
+  }
+  assert(!off.shutdownFrame(BootIntro::Duration,r));
   BootIntro title;title.reset(EyeConfig{},variant);
   assert(title.frame(1400,r));
   uint16_t row[466];title.renderRow(233,0,465,row,1);

@@ -943,7 +943,7 @@ bool beginBoot(unsigned variant,bool welcome) {
   return true;
 }
 bool builtInBoot() { return booting; }
-bool bootFrame(uint32_t elapsed,Rect &area) { return booting && intro.frame(elapsed,area); }
+bool shutdownFrame(uint32_t elapsed,Rect &area,void (*send)(const Rect&)) { return booting && intro.shutdownFrame(elapsed,area,send); }
 void endBoot() { booting=false; }
 void renderRow(int y,int x0,int x1,uint16_t *out,int step) {
   if(booting) { intro.renderRow(y,x0,x1,out,step); return; }

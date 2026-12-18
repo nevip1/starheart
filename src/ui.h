@@ -39,7 +39,7 @@ bool gravity(bool ok,float x,float y,float z,float dt,float &ux,float &uy,float 
 void calibrationDone(bool saved);
 bool beginBoot(unsigned variant=0,bool welcome=false);
 bool builtInBoot();
-bool bootFrame(uint32_t elapsed, Rect &area);
+bool shutdownFrame(uint32_t elapsed, Rect &area,void (*send)(const Rect&));
 void endBoot();
 void renderRow(int y, int x0, int x1, uint16_t *out, int step);
 }

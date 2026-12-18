@@ -1,4 +1,4 @@
-# Starheart build 19 · Kobra S1 case v0.14
+# Starheart build 20 · Kobra S1 case v0.14
 
 ## Startup
 
@@ -33,7 +33,7 @@ CELL measurement defaults to on for new installations and resets. Saved choices 
 
 While external power is detected the star stays awake at the selected brightness and bypasses automatic dimming and frame caps. Manual standby and pocket lock still work. On disconnect the normal timer and saved power profile resume. A USB data host can provide frame activity. With a wall charger, keep CELL enabled. A voltage step is an estimate, so a connection already present at boot, load changes or a full battery can fool it.
 
-On battery, AUTO dims in sleep, while worn and after absence. ECO limits brightness and frame rate and spaces out account sync. FULL keeps normal performance except for low battery. Use LOCK for pocket mode and swipe up twice to unlock. Select LOCK → STANDBY → STANDBY for a 6.36-second nev :3 farewell at startup speed followed by timed light sleep. Hold the screen for two seconds to reboot. With CELL enabled, a sustained battery rise can also restart it after the standby voltage settles. A full battery or connecting before the baseline has settled may require touch. The radar and touch controller remain powered. This is not a battery disconnect.
+On battery, AUTO dims in sleep, while worn and after absence. ECO limits brightness and frame rate and spaces out account sync. FULL keeps normal performance except for low battery. Use LOCK for pocket mode and swipe up twice to unlock. Select LOCK → STANDBY → STANDBY for a 6.36-second nev :3 farewell with white confined to the bounce, black behind the eyes and logo, and no sensor wait followed by timed light sleep. Hold the screen for two seconds to reboot. With CELL enabled, a sustained battery rise can also restart it after the standby voltage settles. A full battery or connecting before the baseline has settled may require touch. The radar and touch controller remain powered. This is not a battery disconnect.
 
 ## ONLINE → UPDATE
 
