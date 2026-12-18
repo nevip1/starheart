@@ -11,15 +11,50 @@ struct RadarSense {
   bool valid=false,nearby=false,seen=false;
   int cm=0;
   uint32_t last=0,edge=0,away=0,arrival=0;
-  unsigned visits=0;
+  unsigned visits=0,packets=0;
+  bool session=false;
+  int raw=0,history[3]={},count=0,pos=0,votes=0;
+  int baseline=0,trend=0;
+  uint32_t reference=0,changed=0;
+  uint16_t graph[16]={};
+  unsigned head=0;
   void sample(uint32_t now,bool in,int distance,const EnergyOptions& o){
-    valid=true;last=now;cm=in?distance:0;
-    bool candidate=in&&o.range&&distance<=o.range*100+(nearby?20:0);
-    if(candidate!=seen){seen=candidate;edge=now;}
-    if(seen!=nearby&&now-edge>=(seen?200u+400u*o.filter:3000u+2000u*o.filter)){
-      nearby=seen;
-      if(nearby){arrival=now;++visits;}else away=now;
+    expire(now);
+    valid=true;last=now;++packets;
+    raw=in?distance:0;
+    graph[head++%16]=raw;
+    // Do not feed missing echoes into the range filter as a zero-distance target.
+    if(raw>0){
+      history[pos]=raw;pos=(pos+1)%3;
+      if(count<3)++count;
+      if(count==3){
+        int a=history[0],b=history[1],c=history[2];
+        if(a>b){int t=a;a=b;b=t;}
+        int mid=c<a?a:c>b?b:c;
+        int gain=2+o.filter;
+        if(!cm)cm=mid;
+        else if(abs(mid-cm)>4)cm=(cm*(gain-1)+mid+gain/2)/gain;
+      }
     }
+    bool candidate=in&&raw>0&&o.range&&distance<=o.range*100+(nearby?20:0);
+    if(!votes||candidate!=seen){seen=candidate;edge=now;votes=1;}
+    else if(votes<4)++votes;
+    if(votes>=3&&now-edge>=(seen?200u+400u*o.filter:3000u+2000u*o.filter)){
+      if(seen&&!nearby&&count==3&&cm<=o.range*100+5){
+        nearby=true;
+        if(!session){arrival=now;++visits;session=true;}
+        baseline=cm;reference=now;
+      }else if(!seen){
+        if(session)away=now;
+        session=nearby=false;trend=baseline=0;
+        if(!in)cm=count=pos=0;
+      }
+    }
+    if(!candidate||!nearby||now-reference>4000){
+      baseline=cm;reference=now;trend=0;
+    }else if(abs(cm-baseline)>=35){
+      trend=cm<baseline?1:-1;changed=reference=now;baseline=cm;
+    }else if(now-changed>1200)trend=0;
   }
   void feed(uint8_t b,uint32_t now,const EnergyOptions& o){
     if(!n&&b!=0x6e)return;
@@ -32,7 +67,8 @@ struct RadarSense {
     else for(int i=1;i<5;i++)if(n||frame[i]==0x6e)frame[n++]=frame[i];
   }
   void expire(uint32_t now){
-    if(valid&&now-last>8000){valid=seen=nearby=false;cm=0;away=now;n=0;}
+    if(valid&&now-last>8000){// Only confirmed absence ends a visit. Silence means unknown.
+      valid=seen=nearby=false;cm=raw=count=pos=votes=trend=baseline=0;n=0;}
   }
 };
 struct CellSense {

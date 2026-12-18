@@ -731,6 +731,7 @@ static void handleSerial() {
     else if (c == 'z') eye.forceSleepy();
     else if (c == 'i') {
       sensors::report();
+      Serial.printf("Radar frames %u age %u ms raw %d cm filtered %d cm trend %d\n",ui::radar.packets,unsigned(millis()-ui::radar.last),ui::radar.raw,ui::radar.cm,ui::radar.trend);
       Serial.printf("OT1 %d distance %d cm visits %u cell %d mV estimate %d%% wear %d\n",ui::radar.valid,ui::radar.cm,ui::radar.visits,ui::cell.mv,ui::cell.percent,ui::worn);
       auto &d=eye.clock;
       Serial.printf("Clock %04d-%02d-%02d %02d:%02d | bond %.2f side %.2f | gyro %.1f dps\n",d.year,d.month,d.day,d.hour,d.minute,eye.memory.bond,eye.memory.side,imu::rotation());
@@ -765,7 +766,7 @@ static bool ecoNow(){
 static void senseHardware(uint32_t now){
   static uint32_t poll=0,adc=0,refresh=0,moving=0,lastHello=0,lastPlay=0,lastApproach=0;
   static bool walking=false,previous=false,wasCharging=false,wasLow=false;
-  static int farthest=0;
+  static unsigned greeted=0;
   if(now-poll<20)return;
   poll=now;
   auto &r=ui::radar;
@@ -783,9 +784,10 @@ static void senseHardware(uint32_t now){
   bool here=r.nearby&&!ui::worn&&!pocket;
   if(ui::worn&&!walking&&active&&eye.settled())eye.react(Motion::Dangle);
   walking=ui::worn;
-  if(here&&!previous&&active){
-    farthest=r.cm;lastPlay=now;
-    if(!lastHello||now-lastHello>18000||(now-lastHello>8500&&now-r.away<9000)){
+  if(r.visits!=greeted){
+    greeted=r.visits;lastPlay=now;
+    if(here&&active&&
+       (!lastHello||now-lastHello>18000||(now-lastHello>8500&&now-r.away<9000))){
       if(eye.mood()==Mood::SLEEP||eye.mood()==Mood::SLEEPY)eye.poke();
       if(now-r.away>600000)eye.react(Motion::Excited);
       else if(lastHello&&now-r.away<9000)eye.react(Motion::Peekaboo);
@@ -793,12 +795,11 @@ static void senseHardware(uint32_t now){
       lastHello=now;
     }
   }
-  if(here!=previous){if(active||!here)eye.visit(here);previous=here;}
-  if(active&&here&&r.cm>0){
-    if(r.cm>farthest)farthest=r.cm;
-    if(eye.settled()&&farthest-r.cm>45&&now-lastApproach>12000){
+  if(here!=previous){if(!here)eye.visit(false);previous=here;}
+  if(active&&here&&r.cm>0&&now-r.last<3000){
+    if(eye.settled()&&r.trend==1&&now-r.changed<1200&&now-lastApproach>12000){
       eye.react(r.cm<55?Motion::Shy:Motion::Wonder);
-      farthest=r.cm;lastApproach=now;
+      lastApproach=now;
     }else if(eye.settled()&&now-lastPlay>90000){
       eye.react((esp_random()&1)?Motion::Yoohoo:Motion::SideEye);lastPlay=now;
     }

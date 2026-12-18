@@ -675,10 +675,19 @@ static void energyPage(){
     button(18,205,284,46,energy.cell?"CELL ON":"ENABLE CELL",tone,false);
   }else{
     card(12,55,296,71,Panel);
-    for(int r=28;r>=8;r-=10)disc(56,90,r,r==8&&radar.nearby?Green:mix(0,Blue,180-r*4));
-    textAt(196,77,!energy.range?"OFF":worn?"ON THE GO":!radar.valid?"NO SIGNAL":radar.nearby?"PRESENT":"CLEAR",Ink);
-    snprintf(v,sizeof v,"%d CM   %u VISITS",radar.cm,radar.visits);
-    textAt(196,105,radar.valid?v:"OT1   GPIO 5",Blue);
+    for(unsigned i=0;i<16;++i){
+      int d=radar.graph[(radar.head+i)%16];
+      int h=min(45,d*45/300);
+      rect(19+i*5,113-h,3,1+h,radar.valid&&d?Blue:Quiet);
+    }
+    uint32_t age=millis()-radar.last;
+    const char* state=!energy.range?"OFF":worn?"ON THE GO":!radar.valid?"NO SIGNAL":
+      age>3000?"WAITING":!radar.nearby?"CLEAR":radar.trend>0?"CLOSER":radar.trend<0?"AWAY":"PRESENT";
+    textAt(203,70,state,radar.nearby?Green:Ink);
+    snprintf(v,sizeof v,"%d CM  %u VIS",radar.cm,radar.visits%10000);
+    textAt(203,91,radar.valid?v:"OT1 GPIO 5",Blue);
+    snprintf(v,sizeof v,"%u PKT  %u S",radar.packets%10000,unsigned(age/1000));
+    textAt(203,112,radar.valid?v:"CHECK RX",Quiet);
     const char* range[]={"RANGE OFF","RANGE 1 M","RANGE 2 M","RANGE 3 M"};
     const char* filter[]={"RESPONSE FAST","RESPONSE NORMAL","RESPONSE CALM"};
     button(18,133,284,38,range[energy.range],Blue,false);
