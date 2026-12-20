@@ -76,7 +76,9 @@ void showClock(Calendar value){date=value;if(inMenu)redraw=true;}
 static void setGain(int shift,unsigned index){
   settings.reserved=(settings.reserved&~(3<<shift))|(((index+2)%3)<<shift);
 }
-static const uint16_t colors[]={0x11D5,0x24BF,0x781F,0x04D1,0xC8C2};
+// Midnight / Eclipse #183db5 and #000008, converted like cloud::rgb565.
+static uint16_t pupilColor(unsigned i){return i==0?0x0001:i==4?cream:0;}
+static const uint16_t colors[]={0x19F6,0x24BF,0x781F,0x04D1,0xC8C2};
 static unsigned capacity=0;
 static bool buttonFocus=false;
 static const char *status="SCAN CARD";
@@ -189,7 +191,7 @@ void apply(EyeConfig &cfg) {
   static const int levels[]={64,115,166,217,255}, timers[]={15,45,120,300};
 
   cfg.brightness=levels[settings.brightness]; cfg.sleepAfter_s=timers[settings.sleep];
-  cfg.colIris=colors[settings.color]; cfg.colWhite=settings.color==4?cream:0;
+  cfg.colIris=colors[settings.color]; cfg.colWhite=pupilColor(settings.color);
   cloud::colors(cfg.colIris,cfg.colWhite);
 }
 bool enabled() { return booting || canvas!=nullptr; }
@@ -530,7 +532,7 @@ static void paintGuide(){
   for(int side:{-1,1}){
     int cx=160+side*23;
     pill(cx-21,116,42,48,colors[settings.color]);
-    pill(cx-11+dx[step]*8-side*3,129+dy[step]*9,22,22,settings.color==4?cream:0);
+    pill(cx-11+dx[step]*8-side*3,129+dy[step]*9,22,22,pupilColor(settings.color));
   }
   for(int k=-10;k<=10;k++){
     int d=64-abs(k);
@@ -558,10 +560,10 @@ static void glyph(int id,int x,int y,uint16_t c,uint16_t bg){
 static void paintHub(){
   static const char *sleepTimes[]={"15S","45S","2M","5M"};
   static const char *feel[]={"LOW","MID","HIGH"};
-  static const char *colorNames[]={"SAPPHIRE","ICE BLUE","VIOLET","JADE","CHERRY"};
+  static const char *colorNames[]={"ECLIPSE","ICE BLUE","VIOLET","JADE","CHERRY"};
   displayed=cloud::screen();
   EyeConfig shown;apply(shown);
-  const bool store=shown.colIris!=colors[settings.color]||shown.colWhite!=(settings.color==4?cream:0);
+  const bool store=shown.colIris!=colors[settings.color]||shown.colWhite!=(pupilColor(settings.color));
   char value[4][16];
   snprintf(value[0],sizeof value[0],"%s",store?"STORE":colorNames[settings.color]);
   snprintf(value[1],sizeof value[1],"AFTER %s",sleepTimes[settings.sleep]);
@@ -863,7 +865,7 @@ void paintMenu() {
   int page=pages[item];
   static const char *titles[]={"LOOK","SLEEP","MOTION","CLIPS"};
   const uint16_t tone=accents[page==3?4:page];
-  const char *names[]={"SAPPHIRE","ICE BLUE","VIOLET","JADE","CHERRY"};
+  const char *names[]={"ECLIPSE","ICE BLUE","VIOLET","JADE","CHERRY"};
   const char *times[]={"15S","45S","2M","5M"};
   const char *feel[]={"LOW","NORMAL","HIGH"};
 
@@ -876,7 +878,7 @@ void paintMenu() {
   }
   if(page==0) {
     EyeConfig shown;apply(shown);
-    bool downloaded=shown.colIris!=colors[settings.color]||shown.colWhite!=(settings.color==4?cream:0);
+    bool downloaded=shown.colIris!=colors[settings.color]||shown.colWhite!=(pupilColor(settings.color));
     card(8,52,304,96,mix(0,shown.colIris,40));
     for(int side:{-1,1}) {
       int cx=160+side*38;

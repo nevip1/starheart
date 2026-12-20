@@ -35,14 +35,16 @@ static void tap(int x,int y){ui::gesture(x+73,y+73,x+73,y+73);}
 static void swipeLeft(){ui::gesture(300+73,100+73,100+73,100+73);}
 static void fresh(){ui::leave();assert(ui::enter());}
 int main(int argc,char** argv){
+  EyeConfig defaults;ui::apply(defaults);
+  assert(defaults.colIris==0x19F6 && defaults.colWhite==0x0001);
   if(argc>1)outDir=argv[1];
   ui::init();
   ui::Startup s{true,true,false,true};Rect area;
   assert(ui::beginBoot(0));
-  for(unsigned ms=0;ms<9500;ms+=20)assert(ui::loadingFrame(ms,s.ready(),area));
+  for(unsigned ms=0;ms<9500;ms+=20)assert(ui::loadingFrame(ms,s.ready(),area,nullptr));
   shot("waiting");s.radar=true;
-  assert(ui::loadingFrame(9500,s.ready(),area));
-  assert(!ui::loadingFrame(10700,s.ready(),area));
+  assert(ui::loadingFrame(9500,s.ready(),area,nullptr));
+  assert(!ui::loadingFrame(11300,s.ready(),area,nullptr));
   ui::endBoot();assert(!ui::enabled());
   snprintf(cloud::scr.title,26,"ONLINE");snprintf(cloud::scr.line,26,"NEV");cloud::scr.linked=true;
   assert(ui::enter());
