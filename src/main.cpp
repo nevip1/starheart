@@ -570,13 +570,17 @@ static void handleTouch() {
       return;
     }
     static int fromX,fromY,toX,toY;
+    static uint32_t pressStart;
+    static bool consumed,stationary;
     if(state==touch::State::Error) menuDown=false;
     else if(state==touch::State::Down) {
       physToLog(x,y,toX,toY);
-      if(!menuDown) { fromX=toX;fromY=toY;menuDown=true; }
+      if(!menuDown) { fromX=toX;fromY=toY;menuDown=true;pressStart=millis();consumed=false;stationary=true; }
+      if(abs(toX-fromX)>20||abs(toY-fromY)>20)stationary=false;
+      if(stationary&&!consumed)consumed=ui::holdOnline(fromX,fromY,millis()-pressStart);
     } else if(menuDown) {
       menuDown=false;
-      applyMenu(ui::gesture(fromX,fromY,toX,toY));
+      if(!consumed)applyMenu(ui::gesture(fromX,fromY,toX,toY));
     }
     return;
   }

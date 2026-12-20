@@ -16,7 +16,7 @@
 #include <esp_sntp.h>
 #include "star_time.h"
 
-#define STARHEART_BUILD 23
+#define STARHEART_BUILD 24
 #define STRINGIFY_(x) #x
 #define STRINGIFY(x) STRINGIFY_(x)
 namespace cloud {
@@ -113,7 +113,7 @@ static bool install(int version,int size,const char* sha){
     int percent=100*at/size;at+=n;
     if(100*at/size!=percent){
       char msg[24];snprintf(msg,sizeof msg,"%d PERCENT",100*at/size);
-      show("UPDATING",msg,"KEEP POWER ON");
+      show("UPDATE LAEUFT",msg,"AM KABEL LASSEN");
     }
   }
   ok=ok&&mbedtls_sha256_finish(&ctx,digest)==0;
@@ -139,7 +139,7 @@ static bool connect(const Login& l){
 }
 static void resetLook(){Look l{};xQueueOverwrite(looks,&l);}
 static void clearLogin(){
-  prefs.remove("login");login={};state={};account[0]=0;resetLook();radioOff();show("NOT LINKED","STAR.NEVIP.DEV");
+  prefs.remove("login");login={};state={};account[0]=0;resetLook();radioOff();show("UNGEKOPPELT","STAR.NEVIP.DEV");
 }
 static bool portal(Login& next){
   static unsigned attempt=0;
@@ -168,7 +168,7 @@ static bool portal(Login& next){
     }
     Serial.printf("Setup: channel %u, AP %s\n",channel,active?"ready":"not ready");
   }
-  if(!active){show("WIFI START FAILED","CHECK POWER","TAP SET UP TO RETRY");return false;}
+  if(!active){show("WLAN FEHLER","STROM PRUEFEN","ERNEUT EINRICHTEN");return false;}
   WebServer server(80);
   DNSServer dns;
   bool ready=false;
@@ -187,20 +187,20 @@ static bool portal(Login& next){
     String form=R"html(<!doctype html><meta name=viewport content="width=device-width, initial-scale=1">
 <style>body{font:18px system-ui;background:#eeedff;color:#17132d;max-width:380px;margin:8vh auto;padding:20px}
 input,button{display:block;width:100%;padding:16px;border:0;border-radius:16px;box-sizing:border-box;font:inherit;margin:8px 0 20px}button{background:#211c35;color:white}</style>
-<h1>Starheart &#10022;</h1>Connected to your star! Choose your home 2.4 GHz Wi-Fi. The Wi-Fi password stays on this device. Never enter your Starheart password here. Your star will show a short link code next.<p>
-<form method=post autocomplete=off><label>Network name<input name=s required maxlength=32 autocapitalize=none></label>
-<label>Wi-Fi password<input name=p type=password maxlength=64></label>)html";
-    form+="<input type=hidden name=n value='"+nonceValue+"'><button>Continue on your star</button></form>";
+<h1>Starheart &#10022;</h1>Mit deinem Stern verbunden! Gib dein 2,4-GHz-WLAN ein. Das WLAN-Passwort bleibt auf dem Stern. Gib hier nie dein Starheart-Passwort ein. Danach zeigt dein Stern einen Code.<p>
+<form method=post autocomplete=off><label>WLAN-Name<input name=s required maxlength=32 autocapitalize=none></label>
+<label>WLAN-Passwort<input name=p type=password maxlength=64></label>)html";
+    form+="<input type=hidden name=n value='"+nonceValue+"'><button>Am Stern weiter</button></form>";
     server.send(200,"text/html",form);
   });
   server.on("/",HTTP_POST,[&](){
     if(server.hostHeader()!="192.168.4.1"||server.arg("n")!=nonceValue){server.send(403);return;}
     String ssid=server.arg("s"),pass=server.arg("p");
     if(!ssid.length()||ssid.length()>32||pass.length()>64){
-      server.send(400,"text/plain","Check the network name and password. Go back to retry.");return;
+      server.send(400,"text/plain","WLAN-Name und Passwort pruefen und erneut versuchen.");return;
     }
     ssid.toCharArray(next.ssid,sizeof next.ssid);pass.toCharArray(next.pass,sizeof next.pass);
-    server.send(200,"text/plain",login.token[0]?"Confirm on the star. Reconnect your phone to the internet.":"Done! Reconnect your phone to the internet. Your star now shows a link code.");ready=true;
+    server.send(200,"text/plain",login.token[0]?"Am Stern bestaetigen und dein Handy wieder mit dem Internet verbinden.":"Fertig! Verbinde dein Handy wieder mit dem Internet. Der Code steht auf deinem Stern.");ready=true;
   });
   dns.start(53,"*",ip);
   server.begin();state.portal=true;state.phone=false;
@@ -220,7 +220,7 @@ input,button{display:block;width:100%;padding:16px;border:0;border-radius:16px;b
   }
   if(ready)delay(300);
   server.stop();dns.stop();state.portal=false;state.phone=false;
-  if(!ready)show(cancelled?"CANCELLED":"SETUP TIMED OUT","TAP SET UP TO RETRY");
+  if(!ready)show(cancelled?"ABGEBROCHEN":"ZEIT ABGELAUFEN","ERNEUT EINRICHTEN");
   return ready;
 }
 // The star asks the service for a short code, shows it, and waits until the
@@ -239,7 +239,7 @@ static bool linkAccount(Login& next){
   uint32_t started=millis(),nextPoll=0;
   int failures=0,lastStatus=0;
   bool linked=false,cancelled=false;
-  state.busy=true;show("GETTING CODE");
+  state.busy=true;show("HOLE CODE");
   while(!linked&&!cancelled&&millis()-started<600000&&failures<15){
     if(receive()==Cancel){cancelled=true;break;}
     delay(100);
@@ -269,34 +269,34 @@ static bool linkAccount(Login& next){
   }
   state.pairing=false;state.busy=false;
   if(linked)return true;
-  char why[26]="TAP SET UP TO RETRY";
-  if(failures>=15)snprintf(why,sizeof why,lastStatus==-2?"WIFI DROPPED":lastStatus<0?"NO SERVER REPLY":"SERVER ERROR %d",lastStatus);
-  show(cancelled?"CANCELLED":failures>=15?"LINK FAILED":"CODE EXPIRED",why);
+  char why[26]="ERNEUT EINRICHTEN";
+  if(failures>=15)snprintf(why,sizeof why,lastStatus==-2?"WLAN GETRENNT":lastStatus<0?"KEINE ANTWORT":"SERVERFEHLER %d",lastStatus);
+  show(cancelled?"ABGEBROCHEN":failures>=15?"NICHT GEKOPPELT":"CODE UNGUELTIG",why);
   return false;
 }
 static void pairDevice(){
-  state.update=0;state.busy=true;show("STARTING WIFI");radioOff();state.busy=false;
+  state.update=0;state.busy=true;show("WLAN STARTET");radioOff();state.busy=false;
   Login next=login;
   bool ready=portal(next);radioOff();
   if(!ready)return;
   if(login.token[0]){
     state.confirm=true;
-    show("CONFIRM","CHANGE WIFI","CHECK ON YOUR PHONE");
+    show("BESTAETIGEN","WLAN WECHSELN","HANDY PRUEFEN");
     Action a=None;
     for(int i=0;i<600&&a==None;i++){delay(100);a=receive();}
     state.confirm=false;
-    if(a!=Confirm){show("CANCELLED");return;}
+    if(a!=Confirm){show("ABGEBROCHEN");return;}
   }
-  state.busy=true;show("CONNECTING");
+  state.busy=true;show("VERBINDE");
   bool ok=connect(next);
   const bool connected=ok;
   if(ok&&!login.token[0])ok=linkAccount(next);
   if(ok&&prefs.putBytes("login",&next,sizeof next)==sizeof next){
-    login=next;state.busy=false;show("LINKED");return;
+    login=next;state.busy=false;show("GEKOPPELT");return;
   }
   if(!connected||login.token[0]){
     radioOff();state.busy=false;
-    show(!connected?"CHECK HOME WIFI":"LINK FAILED",!connected?"USE 2.4 GHZ":"TRY AGAIN");
+    show(!connected?"WLAN PRUEFEN":"NICHT GEKOPPELT",!connected?"2.4 GHZ NUTZEN":"ERNEUT VERSUCHEN");
   }else radioOff();
 }
 static uint16_t rgb565(const char* hex){
@@ -310,7 +310,7 @@ static void syncDevice(const Snapshot& s,int approved){
   cJSON* doc=nullptr;
   int status=post("sync",login.token,buf,&doc);
   if(status==401){clearLogin();return;}
-  if(status!=200){state.update=0;show("SYNC FAILED","WILL RETRY");return;}
+  if(status!=200){state.update=0;show("SYNC FEHLER","NEUER VERSUCH FOLGT");return;}
   auto number=[&](const char* key){
     auto node=cJSON_GetObjectItemCaseSensitive(doc,key);
     return cJSON_IsNumber(node)?node->valueint:0;
@@ -328,32 +328,32 @@ static void syncDevice(const Snapshot& s,int approved){
   }
   state.update=v>STARHEART_BUILD?v:0;
   if(approved&&approved==state.update){
-    state.busy=true;show("UPDATING","KEEP POWER ON");
+    state.busy=true;show("UPDATE LAEUFT","AM KABEL LASSEN");
     if(install(v,number("size"),str("sha")))ESP.restart();
-    state.busy=false;show("INSTALL FAILED","TRY AGAIN");
-  }else show("ONLINE",state.update?"UPDATE READY":account[0]?account:"STAR.NEVIP.DEV","BUILD " STRINGIFY(STARHEART_BUILD));
+    state.busy=false;show("UPDATE FEHLER","ERNEUT VERSUCHEN");
+  }else show("ONLINE",state.update?"UPDATE BEREIT":account[0]?account:"STAR.NEVIP.DEV","VERSION " STRINGIFY(STARHEART_BUILD));
   cJSON_Delete(doc);
 }
 static void worker(void*){
   WiFi.persistent(false);
   if(prefs.getBytesLength("login")==sizeof login)prefs.getBytes("login",&login,sizeof login);
-  show(login.token[0]?"CONNECTING":"NOT LINKED","STAR.NEVIP.DEV");
+  show(login.token[0]?"VERBINDE":"UNGEKOPPELT","STAR.NEVIP.DEV");
   uint32_t due=millis();Snapshot s{};
   for(;;){
     delay(100);
     int approved=0;auto a=receive(&approved);
     if(a==Setup){pairDevice();due=millis()+1000;continue;}
     if(a==Forget&&login.token[0]){
-      state.busy=true;show("REMOVING");
+      state.busy=true;show("TRENNEN");
       if(WiFi.status()==WL_CONNECTED)post("forget",login.token,"{}");
-      clearLogin();show("WIFI CLEARED","CHECK WEB ACCOUNT");continue;
+      clearLogin();show("WLAN GELOESCHT","KONTO PRUEFEN");continue;
     }
     if(!login.token[0]||!xQueuePeek(stats,&s,0))continue;
-    if(s.pocket){if(WiFi.getMode()!=WIFI_OFF){radioOff();show("PAUSED");}due=millis();continue;}
+    if(s.pocket){if(WiFi.getMode()!=WIFI_OFF){radioOff();show("PAUSE");}due=millis();continue;}
     if(a!=Install&&a!=SyncNow&&int32_t(millis()-due)<0)continue;
-    if(a==SyncNow){state.busy=true;show("SYNCING","STAR.NEVIP.DEV");}
+    if(a==SyncNow){state.busy=true;show("ABGLEICH","STAR.NEVIP.DEV");}
     if(WiFi.status()==WL_CONNECTED||connect(login))syncDevice(s,a==Install?approved:0);
-    else {state.update=0;show("OFFLINE","WILL RETRY");radioOff();}
+    else {state.update=0;show("OFFLINE","NEUER VERSUCH FOLGT");radioOff();}
     if(state.busy&&a==SyncNow){state.busy=false;xQueueOverwrite(views,&state);}
     if(s.save)radioOff();
     due=millis()+(s.save?300000:30000);
@@ -365,7 +365,7 @@ void begin(){
   views=xQueueCreate(1,sizeof(Screen));stats=xQueueCreate(1,sizeof(Snapshot));
   commands=xQueueCreate(3,sizeof(Command));looks=xQueueCreate(1,sizeof(Look));
   if(!views||!stats||!commands||!looks||xTaskCreatePinnedToCore(worker,"starcloud",16384,nullptr,1,nullptr,0)!=pdPASS){
-    commands=nullptr;if(views)show("WIFI UNAVAILABLE");
+    commands=nullptr;if(views)show("WLAN FEHLT");
   }
 }
 void colors(uint16_t& iris,uint16_t& pupil){

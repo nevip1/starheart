@@ -5,7 +5,7 @@
 
 namespace ui {
 struct Settings {
-  uint8_t brightness = 3, sleep = 2, color = 0, vibration = 1, reserved = 0;
+  uint8_t brightness = 3, sleep = 1, color = 0, vibration = 1, reserved = 0;
 };
 extern Settings settings;
 extern Pack imported;
@@ -26,6 +26,7 @@ void leave();
 bool menu();
 bool action(Action a); // true if menu should close
 bool dirty();
+bool holdOnline(int x,int y,uint32_t duration);
 bool gesture(int x,int y,int endX,int endY);
 void paintMenu();
 enum class Request {None,Pocket,Off,Reset,Gift};

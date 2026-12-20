@@ -65,14 +65,20 @@ int main(int argc,char** argv){
   swipeLeft();paint("motion");
   tap(296,92);assert(ui::sensitivity(0)==2);
   tap(30,159);assert(ui::sensitivity(2)==0);
-  tap(160,215);assert(ui::calibrating());paint("directions");
-  ui::calibrationDone(false);
+  tap(160,215);assert(!ui::calibrating());
   // CLIPS page.
   swipeLeft();paint("wrap");assert(ui::settings.color==3);
+  auto dev=[](){
+    assert(!ui::holdOnline(303,223,2999));
+    assert(!ui::holdOnline(120,223,3100));
+    assert(ui::holdOnline(303,223,3000));
+  };
+  fresh();dev();tap(220,60);assert(ui::calibrating());paint("directions");
+  ui::calibrationDone(false);
   // Every entry of the hub leads somewhere and BOOT-style cycling wraps around.
-  fresh();tap(40,230);tap(160,190);assert(ui::noSleep);paint("nosleep");
-  fresh();assert(ui::noSleep);tap(40,230);tap(160,190);assert(!ui::noSleep);
-  fresh();tap(40,230);paint("dev");tap(160,60);assert(ui::dashboard());paint("live");
+  fresh();dev();tap(160,190);assert(ui::noSleep);paint("nosleep");
+  fresh();assert(ui::noSleep);dev();tap(160,190);assert(!ui::noSleep);
+  fresh();dev();paint("dev");tap(70,60);assert(ui::dashboard());paint("live");
   tap(160,290);tap(160,145);paint("clips");swipeLeft();tap(70,290);
   tap(160,100);paint("hardware");assert(ui::energy.cell);tap(160,226);assert(!ui::energy.cell);tap(160,226);assert(ui::energy.cell);
   tap(160,290);tap(230,290);paint("reset");
@@ -82,7 +88,7 @@ int main(int argc,char** argv){
   ui::cell.low=true;assert(!erase());ui::cell.low=false;
   tap(160,290);assert(!erase());tap(230,290);
   assert(erase());assert(ui::takeRequest()==ui::Request::Reset);
-  fresh();tap(40,230);tap(160,230);paint("gift");
+  fresh();dev();tap(160,230);paint("gift");
   tap(160,210);assert(ui::takeRequest()==ui::Request::None);
   cloud::scr.busy=true;assert(!erase());cloud::scr.busy=false;
   tap(160,290);assert(!erase());tap(160,230);
@@ -93,12 +99,12 @@ int main(int argc,char** argv){
   fresh();tap(200,230);tap(80,210);assert(ui::takeRequest()==ui::Request::Pocket);
   fresh();tap(280,230);paint("power");
   tap(160,226);assert(ui::energy.cell);ui::cell.percent=78;ui::cell.mv=3970;paint("battery");
-  tap(230,26);tap(100,145);assert(ui::energy.range==3);paint("radar");
+  tap(230,26);tap(100,145);assert(ui::energy.range==2);fresh();dev();tap(65,100);tap(100,145);assert(ui::energy.range==3);paint("radar");
   fresh();tap(230,150);paint("online");
   cloud::scr.update=8;tap(220,154);paint("update");
   tap(160,210);assert(!cloud::approved);paint("approve");
   tap(160,210);assert(cloud::approved==8);cloud::scr.update=0;
-  fresh();tap(40,230);tap(160,145);paint("clips2");
+  fresh();dev();tap(160,145);paint("clips2");
   // Wi-Fi setup (QR, second QR, manual) and account pairing (QR, big code).
   {auto keep=cloud::scr;
    fresh();tap(230,150);

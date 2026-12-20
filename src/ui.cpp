@@ -230,7 +230,7 @@ bool gravity(bool ok,float x,float y,float z,float dt,float &ux,float &uy,float 
   if(tick!=int(compass.held*20))redraw=true;
   return false;
 }
-void calibrationDone(bool saved){guiding=false;result=saved?1:-1;redraw=true;}
+void calibrationDone(bool saved){guiding=false;view=View::Dev;result=saved?1:-1;redraw=true;}
 bool enter() {
   learning=false;guiding=false;result=0;field=-1;
   if(!alloc()) return false;
@@ -286,7 +286,7 @@ bool action(Action a) {
   if(a==Action::Back)return true;
   if(view!=View::Detail){view=View::Detail;focus(0);buttonFocus=true;return false;}
   buttonFocus=true;
-  if(a==Action::Next) focus(item==8?10:item>=9?0:item+1);
+  if(a==Action::Next) focus(item>=7&&item<=8?10:item>=9?0:item+1);
   else switch(item) {
     case 0: cloud::localColor();settings.color=(settings.color+1)%5;break;
     case 1: settings.brightness=(settings.brightness+1)%5;break;
@@ -295,7 +295,7 @@ bool action(Action a) {
     case 4: toggleFlat();break;
     case 5: openClock();break;
     case 6: case 7:{int shift=(item-6)*2;setGain(shift,(sensitivity(shift)+1)%3);break;}
-    case 8: startGuide();break;
+    case 8: break;
     case 9: scanCard();break;
     case 10:return true;
   }
@@ -305,6 +305,11 @@ bool action(Action a) {
 static void guidePoint(int &x,int &y){
   int turns=compass.step-(compass.held>=.15f?0:1);
   for(int n=0;n<turns;n++){int old=x;x=y;y=319-old;}
+}
+bool holdOnline(int x,int y,uint32_t duration){
+  x-=Offset;y-=Offset;
+  if(duration<3000||view!=View::Home||x<162||x>=312||y<106||y>=202)return false;
+  view=View::Dev;buttonFocus=false;redraw=true;return true;
 }
 bool gesture(int x,int y,int endX,int endY) {
   int dx=endX-x,dy=endY-y,page=pages[item];
@@ -326,9 +331,13 @@ bool gesture(int x,int y,int endX,int endY) {
     if(view==View::Home){
       if(y>=258)return true;
       if(y>=206){
-        if(x>=10&&x<106)view=View::Dev;
+        if(x>=10&&x<106){
+          removing=false;confirmBuild=0;
+          view=displayed.linked?View::Update:View::Cloud;
+          if(displayed.linked)cloud::send(cloud::SyncNow);
+        }
         if(x>=112&&x<208)view=View::Lock;
-        if(x>=214&&x<310)view=View::Power;
+        if(x>=214&&x<310){radarTab=false;view=View::Power;}
         return false;
       }
       int card=(y>=104?2:0)+(x>=158?1:0);
@@ -337,8 +346,8 @@ bool gesture(int x,int y,int endX,int endY) {
     }else if(view==View::Dev){
       if(y>=258){if(x<152)view=View::Home;else if(x>=168)view=View::Reset;}
       else if(x>=18&&x<302){
-        if(y>=40&&y<79)view=View::Live;
-        if(y>=84&&y<123)view=View::Hardware;
+        if(y>=40&&y<79){if(x<155)view=View::Live;else{view=View::Detail;focus(8);startGuide();}}
+        if(y>=84&&y<123){radarTab=x<155;view=radarTab?View::Power:View::Hardware;}
         if(y>=128&&y<167){view=View::Detail;focus(9);}
         if(y>=172&&y<211&&!cell.low)noSleep=!noSleep;
         if(y>=216&&y<255)view=View::Gift;
@@ -349,8 +358,7 @@ bool gesture(int x,int y,int endX,int endY) {
     }else if(view==View::Live){
       if(y>=258)view=View::Dev;
     }else if(view==View::Power){
-      if(y>=258)view=View::Home;
-      else if(y>=8&&y<=51)radarTab=x>=160;
+      if(y>=258)view=radarTab?View::Dev:View::Home;
       else if(radarTab){
         if(y>=132&&y<173){energy.range=(energy.range+1)%4;radar=RadarSense{};}
         if(y>=176&&y<216)energy.filter=(energy.filter+1)%3;
@@ -410,7 +418,7 @@ bool gesture(int x,int y,int endX,int endY) {
   if(learning){if(y>=248)learning=false;return false;}
   if(guiding){
     guidePoint(x,y);
-    if(abs(dx)<30&&abs(dy)<30&&y>=248&&x>=55&&x<=265)guiding=false;
+    if(abs(dx)<30&&abs(dy)<30&&y>=248&&x>=55&&x<=265){guiding=false;view=View::Dev;}
     return false;
   }
   if(field>=0){
@@ -448,7 +456,7 @@ bool gesture(int x,int y,int endX,int endY) {
   }else if(page==2){
     if(in(6)){setGain(0,seg(3));item=6;}
     else if(in(7)){setGain(2,seg(3));item=7;}
-    else if(in(8)){startGuide();item=8;}
+    else if(in(8)){energy.wear^=1;}
   }else if(in(9)){item=9;scanCard();}
   return false;
 }
@@ -520,7 +528,7 @@ static void segments(int y,int h,const char *const *names,int count,int selected
   }
 }
 static void paintGuide(){
-  static const char *titles[]={"USB DOWN","USB RIGHT","USB UP","USB LEFT","USB DOWN"};
+  static const char *titles[]={"USB UNTEN","USB RECHTS","USB OBEN","USB LINKS","USB UNTEN"};
   int step=compass.step;
   textAt(160,20,titles[step],Ink,3);
   for(int j=0;j<5;j++)pill(101+j*25,46,18,6,j<step?0x56D5:j==step?Blue:0x1949);
@@ -538,8 +546,8 @@ static void paintGuide(){
     int d=64-abs(k);
     pill(157+d*dx[step]+k*dy[step],137+d*dy[step]-k*dx[step],6,6,Ink);
   }
-  textAt(160,235,offline?"CHECK SENSOR":compass.held>0?"HOLD STILL":step?"TURN THE STAR":"FACE SCREEN TO YOU",offline?0xFC88:Blue);
-  pill(71,260,178,54,0x1949);textAt(160,287,"CANCEL",Ink);
+  textAt(160,235,offline?"SENSOR PRUEFEN":compass.held>0?"STILL HALTEN":step?"STERN DREHEN":"DISPLAY ZU DIR",offline?0xFC88:Blue);
+  pill(71,260,178,54,0x1949);textAt(160,287,"ABBRUCH",Ink);
 }
 static void glyph(int id,int x,int y,uint16_t c,uint16_t bg){
   auto dot=[&](int a,int b,int r){disc(x+a,y+b,r,c);};
@@ -559,18 +567,18 @@ static void glyph(int id,int x,int y,uint16_t c,uint16_t bg){
 }
 static void paintHub(){
   static const char *sleepTimes[]={"15S","45S","2M","5M"};
-  static const char *feel[]={"LOW","MID","HIGH"};
-  static const char *colorNames[]={"ECLIPSE","ICE BLUE","VIOLET","JADE","CHERRY"};
+  static const char *feel[]={"LEICHT","MITTEL","STARK"};
+  static const char *colorNames[]={"ECLIPSE","EISBLAU","LILA","JADE","KIRSCHE"};
   displayed=cloud::screen();
   EyeConfig shown;apply(shown);
   const bool store=shown.colIris!=colors[settings.color]||shown.colWhite!=(pupilColor(settings.color));
   char value[4][16];
   snprintf(value[0],sizeof value[0],"%s",store?"STORE":colorNames[settings.color]);
-  snprintf(value[1],sizeof value[1],"AFTER %s",sleepTimes[settings.sleep]);
-  snprintf(value[2],sizeof value[2],"SHAKE %s",feel[sensitivity(0)]);
+  snprintf(value[1],sizeof value[1],"NACH %s",sleepTimes[settings.sleep]);
+  snprintf(value[2],sizeof value[2],"STUFE %s",feel[sensitivity(0)]);
   const bool online=displayed.linked&&!strcmp(displayed.title,"ONLINE");
-  snprintf(value[3],sizeof value[3],"%.11s",online?displayed.line:displayed.linked?displayed.title:"SET UP");
-  const char *titles[]={"LOOK","SLEEP","MOTION","ONLINE"};
+  snprintf(value[3],sizeof value[3],"%.11s",online?displayed.line:displayed.linked?displayed.title:"EINRICHTEN");
+  const char *titles[]={"AUGEN","SCHLAF","GESTEN","ONLINE"};
   const int glyphs[]={0,2,3,9},accent[]={0,1,2,3};
   for(int i=0;i<4;i++){
     int x=i%2?162:8,y=i/2?106:4;
@@ -583,7 +591,7 @@ static void paintHub(){
   }
   // Live status light on the ONLINE card.
   disc(288,124,6,online?Green:displayed.update?0xFEC9:0x4A69);
-  const char *chips[]={"DEV","LOCK","PWR"};
+  const char *chips[]={"UPDATE","SPERRE","AKKU"};
   const uint16_t tones[]={0x47F7,0x95BE,0xFAF0};
   for(int i=0;i<3;i++){
     int x=10+i*102;
@@ -591,8 +599,8 @@ static void paintHub(){
     textAt(x+48,230,chips[i],tones[i]);
   }
   pill(60,262,200,50,Blue);
-  char done[18]="DONE";
-  if(cell.percent>=0)snprintf(done,sizeof done,"DONE   %d%%",cell.percent);
+  char done[18]="FERTIG";
+  if(cell.percent>=0)snprintf(done,sizeof done,"FERTIG   %d%%",cell.percent);
   textAt(160,287,done,0,cell.percent>=0?2:3);
 }
 // Shared look of the secondary screens: tinted pill buttons and a quiet BACK.
@@ -615,8 +623,8 @@ static void qrBox(const char *payload,const char *fallback){
 static void paintSetup(const cloud::Screen& s){
   const uint16_t tone=accents[3];
   if(setupPage==2){
-    textAt(160,22,"MANUAL SETUP",Ink,3);
-    const char *names[]={"NETWORK","PASSWORD","OPEN IN BROWSER"};
+    textAt(160,22,"VON HAND",Ink,3);
+    const char *names[]={"NETZWERK","PASSWORT","IM BROWSER OEFFNEN"};
     const char *values[]={s.title,s.line,s.detail};
     for(int i=0;i<3;i++){
       int y=52+i*72;
@@ -630,31 +638,31 @@ static void paintSetup(const cloud::Screen& s){
     char payload[80];
     if(setupPage)snprintf(payload,sizeof payload,"http://%s/",s.detail);
     else snprintf(payload,sizeof payload,"WIFI:T:WPA;S:%s;P:%s;;",s.title,s.line);
-    qrBox(payload,"TAP MANUAL");
+    qrBox(payload,"MANUELL ANTIPPEN");
     textAt(160,262,setupPage?s.detail:s.title,Ink);
   }
-  button(0,276,104,44,setupPage==2?"QR":"MANUAL",accents[1],false);
-  button(108,276,100,44,setupPage?"WIFI":"NEXT",tone,true);
-  button(212,276,108,44,"CANCEL",accents[7],false);
+  button(0,276,104,44,setupPage==2?"QR":"MANUELL",accents[1],false);
+  button(108,276,100,44,setupPage?"WLAN":"WEITER",tone,true);
+  button(212,276,108,44,"ABBRUCH",accents[7],false);
 }
 static void paintPairing(const cloud::Screen& s){
   const uint16_t tone=accents[2];
   if(pairPage){
-    textAt(160,22,"LINK YOUR STAR",Ink,3);
+    textAt(160,22,"VERBINDEN",Ink,3);
     card(8,52,304,92,mix(0,tone,36));
-    textLeft(22,68,"1  SIGN IN AT",mix(Quiet,tone,150));
+    textLeft(22,68,"1  ANMELDEN AUF",mix(Quiet,tone,150));
     textAt(160,98,"STAR.NEVIP.DEV",tone,3);
-    textAt(160,126,"2  TAP LINK A STAR",Ink);
+    textAt(160,126,"2  STERN VERBINDEN",Ink);
     card(8,154,304,104,mix(0,tone,60));
-    textLeft(22,170,"3  ENTER THIS CODE",mix(Quiet,tone,150));
+    textLeft(22,170,"3  CODE EINGEBEN",mix(Quiet,tone,150));
     textAt(160,216,s.title,Ink,5);
   }else{
     for(int i=0;i<2;i++)disc(145+i*30,13,i==1?6:4,i==1?tone:0x31A6);
-    qrBox(s.detail,"ENTER CODE");
-    textAt(160,262,s.title,Ink,3);
+    qrBox(s.detail,"CODE EINGEBEN");
+    textAt(160,262,s.title,Ink,2);
   }
-  button(0,276,208,44,pairPage?"SHOW QR":"BIG CODE",accents[1],false);
-  button(212,276,108,44,"CANCEL",accents[7],false);
+  button(0,276,208,44,pairPage?"QR ZEIGEN":"CODE GROSS",accents[1],false);
+  button(212,276,108,44,"ABBRUCH",accents[7],false);
 }
 static void paintCloud(){
   auto next=cloud::screen();
@@ -669,23 +677,22 @@ static void paintCloud(){
   const bool online=s.linked&&!removing&&!strcmp(s.title,"ONLINE");
   card(8,6,304,menuRows?112:116,mix(0,tone,36));
   disc(36,34,12,online?Green:s.busy?accents[0]:mix(0,tone,120));
-  textLeft(58,34,removing?"FORGET WIFI":s.title,Ink,3);
-  textAt(160,72,removing?"REMOVE LOCAL LINK":s.line,tone);
-  textAt(160,menuRows?98:96,removing?"AND WIFI PASSWORD":s.detail,menuRows?mix(Quiet,tone,150):Ink);
+  textLeft(58,34,removing?"WLAN LOESCHEN":s.title,Ink,2);
+  textAt(160,72,removing?"VERBINDUNG UND":s.line,tone);
+  textAt(160,menuRows?98:96,removing?"PASSWORT LOESCHEN":s.detail,menuRows?mix(Quiet,tone,150):Ink);
   if(s.busy)return;
   if(menuRows){
     button(10,128,144,60,"SYNC",Green,true);
     button(166,128,144,60,"UPDATE",accents[0],s.update>0);
-    button(10,196,144,56,"SET UP",tone,true);
-    button(166,196,144,56,"FORGET",accents[7],false);
+    button(10,196,144,56,"EINRICHTEN",tone,true);
+    button(166,196,144,56,"LOESCHEN",accents[7],false);
   }else if(removing||s.confirm||!s.linked){
-    button(35,186,250,60,removing?"FORGET":s.confirm?"CONFIRM":"SET UP",removing?accents[7]:tone,true,3);
+    button(35,186,250,60,removing?"LOESCHEN":s.confirm?"BESTAETIGEN":"EINRICHTEN",removing?accents[7]:tone,true,3);
   }
-  backButton(262,54,(removing||s.portal||s.confirm)?"CANCEL":"BACK");
+  backButton(262,54,(removing||s.portal||s.confirm)?"ABBRUCH":"ZURUECK");
 }
 static void energyPage(){
-  const char* tabs[]={"BATTERY","RADAR"};
-  segments(9,39,tabs,2,radarTab,radarTab?Blue:Green);
+  textAt(160,28,radarTab?"RADAR":"AKKU",radarTab?Blue:Green,3);
   char v[32];
   if(!radarTab){
     uint16_t tone=cell.low?accents[7]:Green;
@@ -693,54 +700,54 @@ static void energyPage(){
     pill(27,72,80,40,tone);rect(107,84,5,16,tone);pill(31,76,72,32,Panel);
     if(cell.percent>0)pill(34,79,4+62*cell.percent/100,26,tone);
     if(cell.percent>=0)snprintf(v,sizeof v,"%d%%",cell.percent);
-    else strcpy(v,energy.cell?"WAIT":"OFF");
+    else strcpy(v,energy.cell?"WARTEN":"AUS");
     textAt(204,88,v,Ink,4);
     if(cell.percent>=0){
-      if(cell.minutes>0)snprintf(v,sizeof v,"EST %d MIN",cell.minutes);
-      else snprintf(v,sizeof v,"%s",cell.charging?"RISING":cell.powered()?"ON POWER":"ESTIMATE");
-    }else strcpy(v,energy.cell?"CHECK VOLTAGE":"USB ONLY");
+      if(cell.minutes>0)snprintf(v,sizeof v,"CA %d MIN",cell.minutes);
+      else snprintf(v,sizeof v,"%s",cell.charging?"LAEDT":cell.powered()?"AM KABEL":"GESCHAETZT");
+    }else strcpy(v,energy.cell?"AKKU PRUEFEN":"NUR USB");
     textAt(160,125,v,tone);
-    const char* modes[]={"AUTO","ECO","FULL"};
+    const char* modes[]={"AUTO","ECO","VOLL"};
     segments(153,42,modes,3,energy.mode,Blue);
-    textAt(160,226,energy.cell?"BATTERY MODE":"CELL SETUP IN DEV",Quiet);
+    textAt(160,226,energy.cell?"ENERGIEMODUS":"AKKU DEAKTIVIERT",Quiet);
   }else{
     card(12,55,296,71,Panel);
     uint32_t age=millis()-radar.last;
-    const char* state=!energy.range?"OFF":worn?"ON THE GO":!radar.valid?"NO SIGNAL":
-      age>3000?"WAITING":!radar.nearby?"CLEAR":radar.trend>0?"CLOSER":radar.trend<0?"AWAY":"PRESENT";
+    const char* state=!energy.range?"AUS":worn?"UNTERWEGS":!radar.valid?"KEIN SIGNAL":
+      age>3000?"WARTEN":!radar.nearby?"NIEMAND DA":radar.trend>0?"NAEHER":radar.trend<0?"WEITER WEG":"JEMAND DA";
     textAt(160,77,state,radar.nearby?Green:Ink,3);
-    snprintf(v,sizeof v,"%d CM  %u VISITS",radar.cm,radar.visits%10000);
+    snprintf(v,sizeof v,"%d CM  %u BESUCHE",radar.cm,radar.visits%10000);
     textAt(160,106,energy.range&&radar.valid&&age<=3000?v:"RADAR",Blue);
-    const char* range[]={"RANGE OFF","RANGE 1 M","RANGE 2 M","RANGE 3 M"};
-    const char* filter[]={"RESPONSE FAST","RESPONSE NORMAL","RESPONSE CALM"};
+    const char* range[]={"RADAR AUS","BIS 1 M","BIS 2 M","BIS 3 M"};
+    const char* filter[]={"REAKTION SCHNELL","REAKTION NORMAL","REAKTION RUHIG"};
     button(18,133,284,38,range[energy.range],Blue,false);
     button(18,176,284,38,filter[energy.filter],accents[1],false);
-    button(18,219,284,36,energy.wear?"WEAR AUTO":"WEAR OFF",Green,false);
+    button(18,219,284,36,energy.wear?"TRAGEN AUTO":"TRAGEN AUS",Green,false);
   }
-  backButton(262,54,"BACK");
+  backButton(262,54,"ZURUECK");
 }
 static void updatePage(){
   displayed=cloud::screen();
   if(displayed.update!=confirmBuild)confirmBuild=0;
   bool low=cell.percent>=0&&cell.percent<30;
-  char v[32];snprintf(v,sizeof v,"BUILD %d",displayed.update);
+  char v[32];snprintf(v,sizeof v,"VERSION %d",displayed.update);
   textAt(160,35,"UPDATE",Ink,4);
   textAt(160,87,displayed.busy?displayed.title:displayed.update?v:displayed.title,Blue);
-  textAt(160,129,low?"CHARGE TO 30%":confirmBuild?"KEEP POWER ON":displayed.update?"READY TO INSTALL":displayed.line,Ink);
-  button(25,172,270,70,displayed.busy?"WAIT":!displayed.update?"CHECK AGAIN":low?"LOW CELL":confirmBuild?"CONFIRM":"INSTALL",accents[0],true,3);
-  backButton(262,54,"BACK");
+  textAt(160,129,low?"AUF 30% LADEN":confirmBuild?"AM KABEL LASSEN":displayed.update?"BEREIT":displayed.line,Ink);
+  button(25,172,270,70,displayed.busy?"WARTEN":!displayed.update?"NEU PRUEFEN":low?"AKKU NIEDRIG":confirmBuild?"BESTAETIGEN":"INSTALLIEREN",accents[0],true,3);
+  backButton(262,54,"ZURUECK");
 }
 static void paintUtility(){
   bool off=view==View::Standby;
   if(view==View::Live){
-    textAt(160,19,"LIVE MOTION",Ink,3);
+    textAt(160,19,"BEWEGUNG",Ink,3);
     const bool oks[]={motionOK,touchOK};
     const char *names[]={"IMU","TOUCH"};
     for(int i=0;i<2;i++){
       const uint16_t c=oks[i]?Green:accents[7];
       pill(8+i*158,40,146,26,mix(0,c,46));
       disc(26+i*158,53,6,c);
-      char t[14];snprintf(t,sizeof t,"%s %s",names[i],oks[i]?"OK":"LOST");
+      char t[14];snprintf(t,sizeof t,"%s %s",names[i],oks[i]?"OK":"FEHLT");
       textLeft(40+i*158,53,t,c);
     }
     const uint16_t tones[]={0x54BF,Green,0xFCF4};
@@ -757,60 +764,60 @@ static void paintUtility(){
       char v[14];snprintf(v,sizeof v,"%s%d",axis[k]<0?"-":"",int(fabsf(axis[k])*1000));
       textRight(300,y,v,Ink);
     }
-    char info[30];snprintf(info,sizeof info,"MG   SPIN %d DPS",int(fabsf(spin)));
-    textAt(160,236,motionOK?info:"WAITING FOR IMU",motionOK?mix(Quiet,Blue,150):accents[7]);
+    char info[30];snprintf(info,sizeof info,"MG   DREHUNG %d DPS",int(fabsf(spin)));
+    textAt(160,236,motionOK?info:"WARTE AUF SENSOR",motionOK?mix(Quiet,Blue,150):accents[7]);
   }else{
     const uint16_t tone=off?accents[7]:accents[6];
     disc(160,50,36,mix(0,tone,60));
     glyph(off?8:7,160,50,tone,mix(0,tone,60));
-    textAt(160,108,off?"STANDBY":"POCKET",Ink,3);
+    textAt(160,108,off?"STANDBY":"TASCHE",Ink,3);
     card(8,128,304,46,mix(0,tone,36));
-    textAt(160,143,off?"HOLD SCREEN 2 SEC":"SWIPE UP TWICE",mix(Quiet,tone,150));
-    textAt(160,162,off?(energy.cell?"OR CONNECT POWER":"TO WAKE"):"TO UNLOCK",Ink);
+    textAt(160,143,off?"DISPLAY 2 S HALTEN":"2 MAL HOCHWISCHEN",mix(Quiet,tone,150));
+    textAt(160,162,off?(energy.cell?"ODER KABEL ANSTECKEN":"ZUM WECKEN"):"ZUM ENTSPERREN",Ink);
     if(off)button(35,181,250,62,"STANDBY",tone,true,3);
     else{
-      button(10,181,144,62,"LOCK",tone,true,3);
+      button(10,181,144,62,"SPERREN",tone,true,3);
       button(166,181,144,62,"STANDBY",accents[7],false);
     }
   }
-  backButton(262,54,"BACK");
+  backButton(262,54,"ZURUECK");
 }
 void resetFailed(){view=View::ResetFailed;redraw=true;}
 void paintMenu() {
   clear();redraw=false;
-  if(view==View::ResetFailed){textAt(160,134,"SAVE FAILED",accents[7],3);textAt(160,183,"CHECK STORAGE",Ink);backButton(262,54,"BACK");return;}
+  if(view==View::ResetFailed){textAt(160,134,"SPEICHERFEHLER",accents[7],3);textAt(160,183,"SPEICHER PRUEFEN",Ink);backButton(262,54,"ZURUECK");return;}
   if(view==View::Erasing){
-    textAt(160,134,"RESETTING",Blue,3);
-    textAt(160,183,"KEEP POWER ON",Ink);return;
+    textAt(160,134,"NEUSTART",Blue,3);
+    textAt(160,183,"AM KABEL LASSEN",Ink);return;
   }
   if(view==View::Gift){
-    textAt(160,27,"GIFT MODE",Blue,3);
-    textAt(160,66,"KEEP LOOK AND MEMORY",Ink);
-    textAt(160,91,"WIFI STAYS LINKED",Quiet);
-    textAt(160,122,energy.cell?"USB OR HOLD 2S":"HOLD 2S TO WAKE",Ink);
-    textAt(160,149,date.valid()&&date.date()>20261225?"PLAY FIRST LIGHT":"REPLAY THRU DEC 25",Blue);
+    textAt(160,27,"GESCHENK",Blue,3);
+    textAt(160,66,"FARBE UND ERINNERUNGEN",Ink);
+    textAt(160,91,"UND WLAN BLEIBEN",Quiet);
+    textAt(160,122,energy.cell?"USB ODER 2 S HALTEN":"2 S ZUM WECKEN HALTEN",Ink);
+    textAt(160,149,date.valid()&&date.date()>20261225?"ERSTER START":"BIS 25.12. WIEDERHOLEN",Blue);
     auto c=cloud::screen();
-    button(10,180,300,64,cell.low?"LOW CELL":c.busy||c.portal||c.pairing?"CLOSE WIFI TASK":"SWIPE RIGHT TO ARM",Blue,false);
-    backButton(262,54,"CANCEL");return;
+    button(10,180,300,64,cell.low?"AKKU NIEDRIG":c.busy||c.portal||c.pairing?"WLAN BEENDEN":"NACH RECHTS WISCHEN",Blue,false);
+    backButton(262,54,"ABBRUCH");return;
   }
   if(view==View::Reset){
-    textAt(160,28,"RESET STAR",accents[7],3);
-    textAt(160,72,"ERASE MEMORIES",Ink);
-    textAt(160,99,"SETTINGS AND WIFI",Ink);
-    textAt(160,132,"UNLINK THIS STAR",Quiet);
-    textAt(160,157,"KEEP SD AND ACCOUNT",Quiet);
+    textAt(160,28,"ALLES LOESCHEN",accents[7],3);
+    textAt(160,72,"ERINNERUNGEN",Ink);
+    textAt(160,99,"OPTIONEN UND WLAN WEG",Ink);
+    textAt(160,132,"STERN TRENNEN",Quiet);
+    textAt(160,157,"SD UND KONTO BLEIBEN",Quiet);
     auto c=cloud::screen();
-    button(10,180,300,64,cell.low?"LOW CELL":c.busy||c.portal||c.pairing?"CLOSE WIFI TASK":"SWIPE RIGHT TO ERASE",accents[7],false);
-    backButton(262,54,"CANCEL");return;
+    button(10,180,300,64,cell.low?"AKKU NIEDRIG":c.busy||c.portal||c.pairing?"WLAN BEENDEN":"RECHTS WISCHEN LOESCHT",accents[7],false);
+    backButton(262,54,"ABBRUCH");return;
   }
   if(view==View::Dev){
     textAt(160,26,"DEV",Blue,3);
-    button(18,40,284,39,"LIVE MOTION",Blue,false);
-    button(18,84,284,39,"RADAR AND CELL",Green,false);
+    button(18,40,134,39,"SENSOREN",Blue,false);button(160,40,142,39,"AUSRICHTEN",Blue,false);
+    button(18,84,134,39,"RADAR",Green,false);button(160,84,142,39,"HARDWARE",Green,false);
     button(18,128,284,39,"SD CLIPS",0xFCF4,false);
-    button(18,172,284,39,cell.low?"LOW CELL":noSleep?"NO SLEEP ON":"NO SLEEP OFF",cell.low?Quiet:noSleep?Green:Blue,noSleep);
-    button(18,216,284,39,"GIFT MODE",Blue,true);
-    button(10,262,142,50,"BACK",Blue,false);
+    button(18,172,284,39,cell.low?"AKKU NIEDRIG":noSleep?"DAUERWACH AN":"DAUERWACH AUS",cell.low?Quiet:noSleep?Green:Blue,noSleep);
+    button(18,216,284,39,"GESCHENK",Blue,true);
+    button(10,262,142,50,"ZURUECK",Blue,false);
     button(168,262,142,50,"RESET",accents[7],false);return;
   }
   if(view==View::Hardware){
@@ -824,14 +831,14 @@ void paintMenu() {
     }
     snprintf(v,sizeof v,"%u PKT",unsigned(radar.packets));
     textAt(201,68,radar.valid?v:"OT1 GPIO 5",Blue);
-    snprintf(v,sizeof v,"AGE %lu S",(unsigned long)((millis()-radar.last)/1000));
-    textAt(201,94,radar.valid?v:"CHECK RX",Quiet);
+    snprintf(v,sizeof v,"VOR %lu S",(unsigned long)((millis()-radar.last)/1000));
+    textAt(201,94,radar.valid?v:"RX PRUEFEN",Quiet);
     card(12,126,296,69,Panel);
     snprintf(v,sizeof v,"%d MV",cell.mv);
-    textAt(160,148,energy.cell?v:"CELL OFF",Ink,3);
+    textAt(160,148,energy.cell?v:"AKKU AUS",Ink,3);
     textAt(160,178,"GPIO 4   ADC",Quiet);
-    button(18,205,284,46,energy.cell?"CELL ON":"ENABLE CELL",Green,false);
-    backButton(262,54,"BACK");return;
+    button(18,205,284,46,energy.cell?"AKKU AN":"AKKU AKTIVIEREN",Green,false);
+    backButton(262,54,"ZURUECK");return;
   }
   if(view==View::Power){energyPage();return;}
   if(view==View::Update){updatePage();return;}
@@ -839,35 +846,35 @@ void paintMenu() {
   if(view==View::Cloud){paintCloud();return;}
   if(view!=View::Detail){paintUtility();return;}
   if(learning){
-    textAt(160,34,"FACE UP",Ink,4);
-    textAt(160,95,"LAY FLAT ON TABLE",Ink);
-    textAt(160,130,"SCREEN FACING UP",Ink);
-    textAt(160,179,offline?"CHECK SENSOR":flat.held>0?"HOLD STILL":"WAITING",Blue);
+    textAt(160,34,"OBEN",Ink,4);
+    textAt(160,95,"FLACH HINLEGEN",Ink);
+    textAt(160,130,"DISPLAY NACH OBEN",Ink);
+    textAt(160,179,offline?"SENSOR PRUEFEN":flat.held>0?"STILL HALTEN":"WARTEN",Blue);
     pill(40,203,240,14,0x1949);
     if(flat.held>.10f)pill(40,203,int(160*flat.held),14,0x57CD);
-    pill(70,260,180,52,0x1949);textAt(160,286,"CANCEL",Ink);
+    pill(70,260,180,52,0x1949);textAt(160,286,"ABBRUCH",Ink);
     return;
   }
   if(guiding){paintGuide();return;}
   if(field>=0){
-    const char *names[]={"YEAR","MONTH","DAY","HOUR","MINUTE"};
+    const char *names[]={"JAHR","MONAT","TAG","STUNDE","MINUTE"};
     int values[]={draft.year,draft.month,draft.day,draft.hour,draft.minute};
-    textAt(160,28,clockError?"RTC ERROR":names[field],clockError?0xFC88:Ink,3);
+    textAt(160,28,clockError?"UHR FEHLER":names[field],clockError?0xFC88:Ink,3);
     for(int i=0;i<5;i++)pill(101+25*i,56,18,6,i<=field?Blue:Panel);
     char digits[12];snprintf(digits,sizeof digits,"%02d",values[field]);
     textAt(160,131,digits,Ink,5);
     for(int x:{40,280}){pill(x-33,98,66,66,0x1949);rect(x-13,129,26,4,Blue);}
     rect(278,118,4,26,Blue);
-    pill(50,191,220,56,0x1949);textAt(160,219,field==4?"SAVE":"NEXT",Blue,3);
-    textAt(160,284,"CANCEL",Ink);
+    pill(50,191,220,56,0x1949);textAt(160,219,field==4?"SPEICHERN":"WEITER",Blue,3);
+    textAt(160,284,"ABBRUCH",Ink);
     return;
   }
   int page=pages[item];
-  static const char *titles[]={"LOOK","SLEEP","MOTION","CLIPS"};
+  static const char *titles[]={"AUGEN","SCHLAF","GESTEN","CLIPS"};
   const uint16_t tone=accents[page==3?4:page];
-  const char *names[]={"ECLIPSE","ICE BLUE","VIOLET","JADE","CHERRY"};
+  const char *names[]={"ECLIPSE","EISBLAU","LILA","JADE","KIRSCHE"};
   const char *times[]={"15S","45S","2M","5M"};
-  const char *feel[]={"LOW","NORMAL","HIGH"};
+  const char *feel[]={"LEICHT","NORMAL","STARK"};
 
   textAt(160,22,titles[page],tone,3);
   if(page!=3)for(int i=0;i<Pages;++i)pill(136+i*18,42,12,6,i==page?tone:0x2988);
@@ -885,7 +892,7 @@ void paintMenu() {
       pill(cx-31,60,62,62,shown.colIris);
       pill(cx-16-side*8,76,32,32,shown.colWhite);
     }
-    textAt(160,136,downloaded?"FROM THE STORE":names[settings.color],Ink);
+    textAt(160,136,downloaded?"AUS DEM SHOP":names[settings.color],Ink);
     for(int i=0;i<5;++i) {
       int cx=32+i*64;
       if(!downloaded&&settings.color==i){disc(cx,178,25,Ink);disc(cx,178,22,0);}
@@ -899,41 +906,40 @@ void paintMenu() {
     }
   } else if(page==1) {
     card(8,rowTop[2],304,rowHeight[2]);
-    textLeft(22,rowTop[2]+14,"SLEEP AFTER",Quiet);
+    textLeft(22,rowTop[2]+14,"EINSCHLAFEN NACH",Quiet);
     segments(rowTop[2]+28,28,times,4,settings.sleep,tone);
     card(8,rowTop[3],304,rowHeight[3]);
-    textLeft(22,rowTop[3]+20,"ROCK TO SLEEP",Ink);toggle(244,rowTop[3]+20,rocking(),tone);
+    textLeft(22,rowTop[3]+20,"IN SCHLAF WIEGEN",Ink);toggle(244,rowTop[3]+20,rocking(),tone);
     card(8,rowTop[4],304,rowHeight[4]);
-    textLeft(22,rowTop[4]+20,"FACE DOWN SLEEP",Ink);toggle(244,rowTop[4]+20,settings.reserved&64,tone);
+    textLeft(22,rowTop[4]+20,"BAUCHLAGE",Ink);toggle(244,rowTop[4]+20,settings.reserved&64,tone);
     card(8,rowTop[5],304,rowHeight[5]);
-    char info[24]="NOT SET";
+    char info[24]="OFFEN";
     if(date.valid())snprintf(info,sizeof info,"%02d.%02d.%04d %02d.%02d",date.day,date.month,date.year,date.hour,date.minute);
-    textLeft(22,rowTop[5]+20,"CLOCK",Ink);textRight(298,rowTop[5]+20,info,tone);
+    textLeft(22,rowTop[5]+20,"UHR",Ink);textRight(298,rowTop[5]+20,info,tone);
   } else if(page==2){
     card(8,rowTop[6],304,rowHeight[6]);
-    textLeft(22,rowTop[6]+14,"SHAKE",Quiet);
+    textLeft(22,rowTop[6]+14,"SCHUETTELN",Quiet);
     segments(rowTop[6]+28,28,feel,3,sensitivity(0),tone);
     card(8,rowTop[7],304,rowHeight[7]);
-    textLeft(22,rowTop[7]+14,"PETTING",Quiet);
+    textLeft(22,rowTop[7]+14,"STREICHELN",Quiet);
     segments(rowTop[7]+28,28,feel,3,sensitivity(2),tone);
     card(8,rowTop[8],304,rowHeight[8]);
-    textLeft(22,rowTop[8]+29,"DIRECTIONS",Ink);
-    pill(172,rowTop[8]+9,128,40,tone);
-    textAt(236,rowTop[8]+29,result==1?"SAVED":result<0?"SESSION ONLY":"CALIBRATE",0);
+    textLeft(22,rowTop[8]+29,"TRAGEMODUS",Ink);
+    toggle(244,rowTop[8]+29,energy.wear,tone);
   } else {
     char info[28];
     if(sdReady)snprintf(info,sizeof(info),"%u MIB",capacity);
-    else snprintf(info,sizeof(info),"%s","NO CARD");
+    else snprintf(info,sizeof(info),"%s","KEINE KARTE");
     card(8,56,304,120,mix(0,tone,36));
     glyph(5,56,102,tone,mix(0,tone,36));
     textAt(204,92,info,sdReady?Green:0xFC88,3);
     textAt(204,128,status,Ink);
     card(8,rowTop[9],304,rowHeight[9]);
-    pill(40,rowTop[9]+9,240,40,tone);textAt(160,rowTop[9]+29,"RESCAN CARD",0,3);
+    pill(40,rowTop[9]+9,240,40,tone);textAt(160,rowTop[9]+29,"KARTE NEU LESEN",0,3);
   }
-  pill(0,258,151,60,Card);textAt(75,288,page==3?"DEV":"HOME",Ink);
+  pill(0,258,151,60,Card);textAt(75,288,page==3?"DEV":"MENUE",Ink);
   pill(166,258,154,60,buttonFocus&&item==10?Blue:CardHi);
-  textAt(243,288,"DONE",buttonFocus&&item==10?0:Ink,3);
+  textAt(243,288,"FERTIG",buttonFocus&&item==10?0:Ink,3);
   if(buttonFocus&&item!=10)rect(0,rowTop[item]+6,4,rowHeight[item]-12,0xFFFF);
 }
 bool loadingFrame(uint32_t elapsed,bool ready,Rect &area,void (*send)(const Rect&)){
