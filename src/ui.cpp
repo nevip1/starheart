@@ -81,7 +81,7 @@ static uint16_t pupilColor(unsigned i){return i==0?0x0001:i==4?cream:0;}
 static const uint16_t colors[]={0x19F6,0x24BF,0x781F,0x04D1,0xC8C2};
 static unsigned capacity=0;
 static bool buttonFocus=false;
-static const char *status="SCAN CARD";
+static const char *status="KARTE LESEN";
 static bool alloc() {
   if (!canvas) canvas=(uint16_t*)heap_caps_calloc(Size*Size,sizeof(uint16_t),MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   return canvas != nullptr;
@@ -133,7 +133,7 @@ static void scanCard() {
   gpio_set_pull_mode((gpio_num_t)PIN_SD_MISO,GPIO_PULLUP_ONLY);
   esp_err_t err=spi_bus_initialize(bus,&pins,SPI_DMA_CH_AUTO);
   if(err!=ESP_OK) {
-    status="SPI BUS ERROR";
+    status="SPI FEHLER";
     Serial.printf("SD bus %d: %s\n",int(bus),esp_err_to_name(err));return;
   }
   sdmmc_host_t host=SDSPI_HOST_DEFAULT();
@@ -148,24 +148,24 @@ static void scanCard() {
   Serial.printf("SD SDSPI bus %d: %s (0x%x)\n",int(bus),esp_err_to_name(err),unsigned(err));
   if(err==ESP_OK) {
     capacity=unsigned(uint64_t(card->csd.capacity)*card->csd.sector_size/1048576);
-    sdReady=true;status="CARD READY";
+    sdReady=true;status="KARTE BEREIT";
     FILE *file=fopen("/sd/eyes.txt","r");
     if(file){
       if(imported.load(file)){
-        status="CLIP LOADED";
+        status="CLIP GELADEN";
         Preferences prefs;
         if(prefs.begin("starheart",false)){
-          if(prefs.putBytes("clip",&imported,sizeof imported)!=sizeof imported)status="SESSION ONLY";
+          if(prefs.putBytes("clip",&imported,sizeof imported)!=sizeof imported)status="NUR TEMPORAER";
           prefs.end();
-        }else status="SESSION ONLY";
-      }else status="INVALID CLIP";
+        }else status="NUR TEMPORAER";
+      }else status="CLIP DEFEKT";
       fclose(file);
     }
     Serial.printf("SD: %u MiB\n",capacity);
     err=esp_vfs_fat_sdcard_unmount("/sd",card);
     if(err!=ESP_OK) { Serial.printf("SD unmount: %s\n",esp_err_to_name(err));return; }
   } else {
-    status=err==ESP_ERR_TIMEOUT?"CARD TIMEOUT":err==ESP_FAIL?"CHECK FAT32":"CARD ERROR";
+    status=err==ESP_ERR_TIMEOUT?"ZEITLIMIT":err==ESP_FAIL?"FAT32 PRUEFEN":"KARTENFEHLER";
   }
   spi_bus_free(bus);
 }
@@ -734,7 +734,7 @@ static void updatePage(){
   textAt(160,35,"UPDATE",Ink,4);
   textAt(160,87,displayed.busy?displayed.title:displayed.update?v:displayed.title,Blue);
   textAt(160,129,low?"AUF 30% LADEN":confirmBuild?"AM KABEL LASSEN":displayed.update?"BEREIT":displayed.line,Ink);
-  button(25,172,270,70,displayed.busy?"WARTEN":!displayed.update?"NEU PRUEFEN":low?"AKKU NIEDRIG":confirmBuild?"BESTAETIGEN":"INSTALLIEREN",accents[0],true,3);
+  button(25,172,270,70,displayed.busy?"WARTEN":!displayed.update?"NEU PRUEFEN":low?"WENIG AKKU":confirmBuild?"BESTAETIGEN":"INSTALLIEREN",accents[0],true,3);
   backButton(262,54,"ZURUECK");
 }
 static void paintUtility(){
@@ -770,7 +770,7 @@ static void paintUtility(){
     const uint16_t tone=off?accents[7]:accents[6];
     disc(160,50,36,mix(0,tone,60));
     glyph(off?8:7,160,50,tone,mix(0,tone,60));
-    textAt(160,108,off?"STANDBY":"TASCHE",Ink,3);
+    textAt(160,108,off?"STANDBY":"TASCHENMODUS",Ink,3);
     card(8,128,304,46,mix(0,tone,36));
     textAt(160,143,off?"DISPLAY 2 S HALTEN":"2 MAL HOCHWISCHEN",mix(Quiet,tone,150));
     textAt(160,162,off?(energy.cell?"ODER KABEL ANSTECKEN":"ZUM WECKEN"):"ZUM ENTSPERREN",Ink);
@@ -797,7 +797,7 @@ void paintMenu() {
     textAt(160,122,energy.cell?"USB ODER 2 S HALTEN":"2 S ZUM WECKEN HALTEN",Ink);
     textAt(160,149,date.valid()&&date.date()>20261225?"ERSTER START":"BIS 25.12. WIEDERHOLEN",Blue);
     auto c=cloud::screen();
-    button(10,180,300,64,cell.low?"AKKU NIEDRIG":c.busy||c.portal||c.pairing?"WLAN BEENDEN":"NACH RECHTS WISCHEN",Blue,false);
+    button(10,180,300,64,cell.low?"WENIG AKKU":c.busy||c.portal||c.pairing?"WLAN BEENDEN":"NACH RECHTS WISCHEN",Blue,false);
     backButton(262,54,"ABBRUCH");return;
   }
   if(view==View::Reset){
@@ -807,7 +807,7 @@ void paintMenu() {
     textAt(160,132,"STERN TRENNEN",Quiet);
     textAt(160,157,"SD UND KONTO BLEIBEN",Quiet);
     auto c=cloud::screen();
-    button(10,180,300,64,cell.low?"AKKU NIEDRIG":c.busy||c.portal||c.pairing?"WLAN BEENDEN":"RECHTS WISCHEN LOESCHT",accents[7],false);
+    button(10,180,300,64,cell.low?"WENIG AKKU":c.busy||c.portal||c.pairing?"WLAN BEENDEN":"RECHTS WISCHEN LOESCHT",accents[7],false);
     backButton(262,54,"ABBRUCH");return;
   }
   if(view==View::Dev){
@@ -815,7 +815,7 @@ void paintMenu() {
     button(18,40,134,39,"SENSOREN",Blue,false);button(160,40,142,39,"AUSRICHTEN",Blue,false);
     button(18,84,134,39,"RADAR",Green,false);button(160,84,142,39,"HARDWARE",Green,false);
     button(18,128,284,39,"SD CLIPS",0xFCF4,false);
-    button(18,172,284,39,cell.low?"AKKU NIEDRIG":noSleep?"DAUERWACH AN":"DAUERWACH AUS",cell.low?Quiet:noSleep?Green:Blue,noSleep);
+    button(18,172,284,39,cell.low?"WENIG AKKU":noSleep?"DAUERWACH AN":"DAUERWACH AUS",cell.low?Quiet:noSleep?Green:Blue,noSleep);
     button(18,216,284,39,"GESCHENK",Blue,true);
     button(10,262,142,50,"ZURUECK",Blue,false);
     button(168,262,142,50,"RESET",accents[7],false);return;
@@ -935,7 +935,7 @@ void paintMenu() {
     textAt(204,92,info,sdReady?Green:0xFC88,3);
     textAt(204,128,status,Ink);
     card(8,rowTop[9],304,rowHeight[9]);
-    pill(40,rowTop[9]+9,240,40,tone);textAt(160,rowTop[9]+29,"KARTE NEU LESEN",0,3);
+    pill(40,rowTop[9]+9,240,40,tone);textAt(160,rowTop[9]+29,"NEU LESEN",0,3);
   }
   pill(0,258,151,60,Card);textAt(75,288,page==3?"DEV":"MENUE",Ink);
   pill(166,258,154,60,buttonFocus&&item==10?Blue:CardHi);
